@@ -1,0 +1,10 @@
+^D:\AI ASSISTANT\AI-CODING-ASSISTANT\CPP\BUILD\CMAKEFILES\AE4A0B4667999CE5D4E7FFDC2315E8E5\GENERATE.STAMP.RULE
+setlocal
+"C:\Program Files\CMake\bin\cmake.exe" "-SD:/Ai assistant/ai-coding-assistant/cpp" "-BD:/Ai assistant/ai-coding-assistant/cpp/build" --check-stamp-list CMakeFiles/generate.stamp.list --vs-solution-file "D:/Ai assistant/ai-coding-assistant/cpp/build/ast_analyzer.sln"
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd

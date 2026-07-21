@@ -1,0 +1,13 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="17.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <CustomBuild Include="D:\Ai assistant\ai-coding-assistant\cpp\build\CMakeFiles\ae4a0b4667999ce5d4e7ffdc2315e8e5\generate.stamp.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+  </ItemGroup>
+  <ItemGroup>
+    <Filter Include="CMake Rules">
+      <UniqueIdentifier>{F8E6C832-DA4B-3BC3-A16B-00AB835224D9}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+</Project>
