@@ -15,17 +15,10 @@ C++ + Python 实现的 AI 编程纠错与学习工具。
 pip install httpx rich tomli fastapi uvicorn websockets tree-sitter tree-sitter-python tree-sitter-javascript tree-sitter-c tree-sitter-cpp tree-sitter-go tree-sitter-rust tree-sitter-java tree-sitter-typescript tree-sitter-c-sharp tree-sitter-json 
 ```bash
 # 1. 配置 API Key
-# 编辑 config.toml, 填入 DeepSeek API Key
+# 编辑 config.toml, 填入API Key
 
 # 2. 启动
 python -m python.server
 
 # 3. 浏览器打开 http://127.0.0.1:8787
-```
-
-## 打包
-
-```bash
-# 双击 build.bat → 选择 [5] 一键全部
-# 输出: dist/AI-Assistant.exe (无需 Python/LLVM 环境)
 ```
