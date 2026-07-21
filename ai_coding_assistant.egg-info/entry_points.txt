@@ -1,0 +1,4 @@
+[console_scripts]
+ai-assistant = python.cli:cli_entry
+ai-server = python.server:main
+ai-terminal = python.terminal:main
