@@ -1,0 +1,103 @@
+/* ═══ learn.css — 学习内容（Markdown 渲染区） ═══ */
+
+.learn-content { padding: 4px 2px; font-size: 13px; line-height: 1.8; }
+.learn-content h2 { font-size: 15px; color: var(--accent); margin: 14px 0 6px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
+.learn-content h3 { font-size: 13px; color: var(--green); margin: 10px 0 4px; }
+.learn-content h4 { font-size: 12px; color: var(--text); margin: 8px 0 4px; }
+.learn-content p { margin: 4px 0; color: var(--text-dim); }
+.learn-content ul, .learn-content ol { margin: 4px 0; padding-left: 20px; }
+.learn-content li { margin: 2px 0; font-size: 12px; color: var(--text-dim); }
+.learn-content code {
+  background: var(--bg-input);
+  color: var(--green);
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-size: 12px;
+  font-family: 'Cascadia Code', 'Fira Code', monospace;
+}
+.learn-content pre {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 14px;
+  margin: 8px 0;
+  overflow-x: auto;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.learn-content pre code { background: none; color: var(--text); padding: 0; }
+.learn-content strong { color: var(--text); }
+.learn-content blockquote {
+  border-left: 3px solid var(--accent);
+  padding-left: 10px;
+  margin: 8px 0;
+  color: var(--text-dim);
+  font-style: italic;
+}
+.learn-content em { color: var(--yellow); }
+
+/* 学习路线按钮（注入到学习内容中） */
+.learn-route-btn {
+  background: rgba(137, 180, 250, .08);
+  color: var(--accent);
+  border: 1px solid rgba(137, 180, 250, .2);
+  border-radius: var(--radius);
+  padding: 6px 12px;
+  margin: 3px 0;
+  cursor: pointer;
+  font-size: 13px;
+  text-align: left;
+  width: 100%;
+  transition: all var(--ease);
+}
+.learn-route-btn:hover { background: rgba(137, 180, 250, .18); border-color: var(--accent); }
+.learn-route-buttons { margin: 8px 0; display: flex; flex-direction: column; gap: 4px; }
+
+/* 练习参考答案 */
+.practice-answer-btn {
+  display: inline-block;
+  margin: 8px 0;
+  background: rgba(166, 227, 161, .15);
+  color: var(--green);
+  border: 1px solid rgba(166, 227, 161, .3);
+  border-radius: var(--radius);
+  padding: 6px 14px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  transition: background var(--ease);
+}
+.practice-answer-btn:hover { background: rgba(166, 227, 161, .25); }
+.practice-answer-btn:disabled { opacity: .5; cursor: wait; }
+
+#practice-answer-block {
+  margin-top: 12px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  animation: fadeIn .3s ease;
+}
+.practice-answer-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 12px;
+  background: rgba(137, 180, 250, .08);
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+}
+#practice-answer-code {
+  padding: 10px 14px;
+  font-family: 'Cascadia Code', monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text);
+  overflow-x: auto;
+  display: block;
+  max-height: 300px;
+  overflow-y: auto;
+  white-space: pre;
+}

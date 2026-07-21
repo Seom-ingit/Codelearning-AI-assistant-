@@ -1,0 +1,317 @@
+/* ═══ tree.css — 学习路线抽屉（图形化树） ═══ */
+
+.tree-drawer {
+  position: fixed;
+  right: 0;
+  top: var(--header-h);
+  bottom: var(--statusbar-h);
+  z-index: 100;
+  display: flex;
+  flex-direction: row-reverse;
+  pointer-events: none;
+}
+
+/* 右侧标签容器（学习路线 + 下一章） */
+.tree-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 80px;
+  pointer-events: auto;
+}
+
+/* 标签共用样式 */
+.tree-drawer-tab {
+  width: 28px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-right: none;
+  border-radius: 8px 0 0 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background .2s, border-color .2s;
+  user-select: none;
+}
+.tree-drawer-tab:hover { background: rgba(137, 180, 250, .12); border-color: var(--accent); }
+
+/* 学习路线标签 */
+#tree-drawer-tab {
+  height: 96px;
+  font-size: 14px;
+  color: var(--accent);
+  letter-spacing: 3px;
+}
+
+/* 下一章标签 */
+#next-chapter-tab {
+  height: 50px;
+  font-size: 18px;
+  color: var(--accent);
+}
+
+.tree-drawer-body {
+  width: 320px;
+  background: var(--bg-panel);
+  border-left: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  pointer-events: auto;
+  transition: opacity .2s ease, visibility .2s ease;
+}
+.tree-drawer.collapsed .tree-drawer-body { width: 0; opacity: 0; visibility: hidden; }
+
+.tree-section { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+
+.tree-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  background: rgba(137, 180, 250, .05);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.tree-header-actions { display: flex; align-items: center; gap: 2px; }
+
+/* ═══ 路线区（时间线 + 进度环） ═══ */
+.routes-body { padding: 10px 12px 6px; overflow-y: auto; flex: 1; min-height: 0; }
+.routes-empty { padding: 16px 14px; font-size: 11px; color: var(--text-dim); text-align: center; line-height: 1.6; }
+
+/* 进度环头部 */
+.routes-progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 4px 10px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 6px;
+}
+.ring { transform: rotate(-90deg); flex-shrink: 0; }
+.ring-bg { fill: none; stroke: var(--border); stroke-width: 3.5; }
+.ring-fill {
+  fill: none;
+  stroke: var(--green);
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  transition: stroke-dashoffset .5s ease;
+}
+.ring-text { font-size: 11px; fill: var(--text); font-weight: 700; transform: rotate(90deg); transform-origin: center; }
+.routes-progress-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.routes-progress-title { font-size: 12px; font-weight: 700; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.routes-progress-sub { font-size: 10px; color: var(--text-dim); }
+
+/* 时间线 */
+.route-timeline { position: relative; }
+.route-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 8px 8px 0;
+  cursor: pointer;
+  font-size: 12px;
+  border-radius: 6px;
+  position: relative;
+  transition: background var(--ease);
+}
+/* 竖向连接线 */
+.route-item::before {
+  content: '';
+  position: absolute;
+  left: 14px;
+  top: 30px;
+  bottom: -6px;
+  width: 2px;
+  background: var(--border);
+}
+.route-item:last-child::before { display: none; }
+.route-item:hover { background: rgba(137, 180, 250, .08); }
+
+.route-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid var(--text-dim);
+  background: var(--bg-input);
+  flex-shrink: 0;
+  z-index: 1;
+  margin-left: 9px;
+  transition: all .2s;
+}
+.route-item.done .route-dot {
+  background: var(--green);
+  border-color: var(--green);
+  box-shadow: 0 0 6px rgba(166, 227, 161, .45);
+}
+.route-item.next .route-dot {
+  border-color: var(--accent);
+  background: var(--accent);
+  animation: dotPulse 1.6s ease-out infinite;
+}
+.route-item.done { opacity: .72; }
+.route-item.done:hover { opacity: 1; }
+
+.route-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.route-tag {
+  flex-shrink: 0;
+  font-size: 10px;
+  padding: 1px 8px;
+  border-radius: 8px;
+  background: var(--bg-input);
+  color: var(--text-dim);
+}
+.route-item.done .route-tag { background: rgba(166, 227, 161, .12); color: var(--green); }
+.route-item.next .route-tag { background: rgba(137, 180, 250, .14); color: var(--accent); }
+
+@keyframes dotPulse {
+  0% { box-shadow: 0 0 0 0 rgba(137, 180, 250, .45); }
+  100% { box-shadow: 0 0 0 7px rgba(137, 180, 250, 0); }
+}
+
+/* 面包屑 */
+.route-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 4px 8px;
+  font-size: 11px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 6px;
+}
+.breadcrumb-sep { color: var(--text-dim); font-size: 9px; flex-shrink: 0; }
+.breadcrumb-link { color: var(--accent); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100px; }
+.breadcrumb-link:hover { text-decoration: underline; }
+.breadcrumb-current { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 120px; }
+
+/* ═══ 已学缓存（树状） ═══ */
+.cache-section {
+  border-top: 1px solid var(--border);
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.cache-section.collapsed .cache-list { display: none; }
+.cache-section.collapsed .cache-caret { transform: rotate(0deg); }
+.cache-section:not(.collapsed) .cache-caret { transform: rotate(90deg); }
+
+.cache-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-dim);
+  cursor: pointer;
+  user-select: none;
+  flex-shrink: 0;
+}
+.cache-toggle:hover { color: var(--text); }
+.cache-caret { font-size: 9px; transition: transform .15s; display: inline-block; width: 12px; text-align: center; }
+.cache-count { font-size: 10px; color: var(--accent); background: rgba(137, 180, 250, .12); padding: 0 5px; border-radius: 8px; }
+.cache-list { padding: 4px 0 8px; overflow-y: auto; flex: 1; }
+
+/* 总进度行 */
+.cache-progress-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 12px 6px;
+  border-bottom: 1px dashed var(--border);
+  margin-bottom: 4px;
+}
+.cache-progress-text { font-size: 11px; color: var(--text-dim); }
+.cache-progress-badge {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--accent);
+  background: rgba(137, 180, 250, .12);
+  padding: 1px 8px;
+  border-radius: 8px;
+}
+.cache-progress-badge.done { color: var(--green); background: rgba(166, 227, 161, .15); }
+
+/* 树节点行 */
+.cache-node-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  cursor: pointer;
+  font-size: 11px;
+  border-radius: 4px;
+  margin: 0 6px;
+  transition: background .1s;
+  position: relative;
+}
+.cache-node-row:hover { background: var(--bg-input); }
+.cache-node-row.current { background: rgba(137, 180, 250, .08); color: var(--accent); }
+.cache-node-row.current::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 3px;
+  bottom: 3px;
+  width: 2px;
+  background: var(--accent);
+  border-radius: 0 2px 2px 0;
+}
+.cache-caret-icon { cursor: pointer; flex-shrink: 0; width: 12px; text-align: center; font-size: 8px; color: var(--text-dim); }
+.cache-caret-icon:hover { color: var(--text); }
+.cache-item-icon { flex-shrink: 0; font-size: 12px; }
+.cache-item-topic { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cache-item-lang { flex-shrink: 0; font-size: 10px; color: var(--text-dim); background: var(--bg-input); padding: 0 5px; border-radius: 3px; }
+.cache-item-pending {
+  flex-shrink: 0;
+  font-size: 9px;
+  color: var(--text-dim);
+  background: transparent;
+  border: 1px solid var(--border);
+  padding: 0 5px;
+  border-radius: 6px;
+  margin-left: 4px;
+}
+
+/* 子节点完成度小徽章 */
+.node-sub-progress {
+  font-size: 9px;
+  color: var(--text-dim);
+  background: var(--bg-input);
+  padding: 0 5px;
+  border-radius: 6px;
+  margin-left: 4px;
+  flex-shrink: 0;
+}
+.node-sub-progress.all-done { color: var(--green); background: rgba(166, 227, 161, .12); }
+
+/* 树状缩进连接线 */
+.cache-children { border-left: 1px solid var(--border); margin-left: 16px; }
+.cache-children.collapsed { display: none; }
+
+/* ── 活跃根节点高亮 ── */
+.route-item.active-root {
+  background: rgba(137, 180, 250, .08);
+  border-radius: var(--radius);
+}
+.route-item.active-root .route-dot {
+  background: var(--accent);
+  border-color: var(--accent);
+  box-shadow: 0 0 8px rgba(137, 180, 250, .5);
+}
+.route-item.active-root .route-label { color: var(--accent); font-weight: 600; }
+
+/* 子节点（缩进在活跃根下方） */
+.route-child::before { display: none; }
+.route-child .route-dot {
+  width: 9px;
+  height: 9px;
+  border-width: 1.5px;
+}

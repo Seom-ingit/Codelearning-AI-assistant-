@@ -1,0 +1,25 @@
+[api]
+base_url = "https://api.deepseek.com"
+api_key = ""
+model = "deepseek-v4-flash"
+timeout = 30
+[cache]
+enabled = true
+ttl_hours = 24
+db_path = "cache.db"
+
+[cli]
+streaming = true
+debounce_ms = 1500
+
+[modes.review]
+max_tokens = 2048
+temperature = 0.1
+
+[modes.learn_plan]
+max_tokens = 3072
+temperature = 0.3
+
+[modes.learn_free]
+max_tokens = 3072
+temperature = 0.3

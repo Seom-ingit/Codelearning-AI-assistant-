@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI 编程助理</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><text y='14' font-size='14'>🤖</text></svg>">
+<link rel="stylesheet" href="/static/css/base.css">
+<link rel="stylesheet" href="/static/css/layout.css">
+<link rel="stylesheet" href="/static/css/panels.css">
+<link rel="stylesheet" href="/static/css/tree.css">
+<link rel="stylesheet" href="/static/css/terminal.css">
+<link rel="stylesheet" href="/static/css/learn.css">
+<link rel="stylesheet" href="/static/css/overlays.css">
+</head>
+<body>
+
+<div id="app">
+  <header id="toolbar">
+    <span class="logo">AI 编程助理</span>
+    <div class="toolbar-controls">
+      <button id="auto-toggle" class="btn-toggle active">⚡ 自动</button>
+      <select id="delay-select">
+        <option value="1000">1s</option>
+        <option value="2000" selected>2s</option>
+        <option value="3000">3s</option>
+      </select>
+      <select id="mode-select">
+        <option value="plan" selected>🎯 定思路</option>
+        <option value="review">🔍 代码分析</option>
+      </select>
+      <select id="lang-select">
+        <option value="cpp">C++</option>
+        <option value="c">C</option>
+        <option value="python">Python</option>
+        <option value="javascript">JavaScript</option>
+        <option value="typescript">TypeScript</option>
+        <option value="go">Go</option>
+        <option value="rust">Rust</option>
+        <option value="java">Java</option>
+      </select>
+      <span class="toolbar-divider">|</span>
+      <button id="analyze-btn" class="btn-primary">🤖 深度分析</button>
+      <button id="settings-btn" class="btn-icon">⚙</button>
+      <button id="reset-settings-btn" class="btn-icon">↺</button>
+      <span id="connection-status" class="status-dot disconnected"></span>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section id="plan-panel" class="hidden">
+      <div class="panel-header"><span>🎯 想法→学习路线</span></div>
+      <div class="plan-intent-row">
+        <textarea id="plan-input" rows="2" placeholder="描述你想实现的功能或想法，AI将生成学习路线…"></textarea>
+        <button id="plan-generate-btn" class="btn-primary" style="margin-top:6px;">✨ 生成学习路线</button>
+      </div>
+      <div class="learn-panel-body">
+        <div class="learn-row">
+          <select id="learn-lang-select"><option value="python">Python</option><option value="cpp">C++</option><option value="javascript">JavaScript</option><option value="go">Go</option><option value="rust">Rust</option><option value="java">Java</option></select>
+          <select id="learn-route-preset"><option value="">-- 路线模板 --</option></select>
+          <span class="custom-input-wrap">
+            <input id="learn-custom-input" type="text" placeholder="自定义学习方向..." />
+            <button id="learn-custom-clear" class="input-clear-btn hidden">✕</button>
+          </span>
+          <button id="learn-start-btn" class="btn-primary">开始学习</button>
+        </div>
+      </div>
+    </section>
+
+    <div id="editor-results-row">
+      <div id="editor-panel"><div id="editor-container"></div></div>
+      <div id="splitter-bar" title="拖拽调整宽度"><div class="grip-dots"><span></span><span></span><span></span></div></div>
+      <aside id="results-panel">
+        <div class="panel-header">
+          <span>💡 分析结果</span>
+          <div class="panel-header-right">
+            <div id="history-dots" class="history-dots">
+              <span class="history-dot active" data-idx="0">●</span>
+              <span class="history-dot" data-idx="1">○</span>
+              <span class="history-dot" data-idx="2">○</span>
+            </div>
+            <button id="clear-results-btn" class="btn-icon">🗑</button>
+          </div>
+        </div>
+        <div id="results-content">
+          <div id="shallow-section" class="shallow-section collapsed">
+            <div class="shallow-header" id="shallow-header">💡 即时提醒 <span id="shallow-count"></span><button id="shallow-collapse" class="btn-icon-mini">▶</button></div>
+            <div id="shallow-list" class="shallow-list"></div>
+          </div>
+          <div id="deep-section" class="deep-section">
+            <div id="results-placeholder" class="placeholder"><div class="placeholder-icon">🤖</div><p>点击「深度分析」获取详细审查</p><p class="hint">自动模式下即时提醒自动更新</p></div>
+            <div id="results-output" class="hidden"></div>
+            <div id="practice-answer-block" class="hidden">
+              <div class="practice-answer-header"><span>📝 参考答案</span><button id="practice-copy-btn" class="btn-small">复制代码</button></div>
+              <pre><code id="practice-answer-code"></code></pre>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <!-- 学习路线抽屉 -->
+  <aside id="tree-drawer" class="tree-drawer collapsed">
+    <div class="tree-tabs">
+      <div class="tree-drawer-tab" id="tree-drawer-tab" title="学习路线">📑</div>
+      <div class="tree-drawer-tab" id="next-chapter-tab" title="下一章">▼</div>
+    </div>
+    <div class="tree-drawer-body">
+      <div id="learning-tree-section" class="tree-section">
+        <div class="tree-header">
+          <span>📑 学习路线</span>
+          <div class="tree-header-actions">
+            <button id="tree-import-btn" class="btn-icon">📥</button>
+            <button id="tree-export-btn" class="btn-icon">📤</button>
+            <button id="tree-clear-btn" class="btn-icon">🗑</button>
+          </div>
+        </div>
+        <div id="learning-routes" class="routes-body">
+          <div class="routes-empty">选择学习方向后，路线自动展开</div>
+        </div>
+        <div id="route-cache-section" class="cache-section collapsed">
+          <div id="route-cache-toggle" class="cache-toggle">
+            <span class="cache-caret">▶</span>
+            <span>完整路线树</span>
+            <span id="cache-count" class="cache-count"></span>
+          </div>
+          <div id="route-cache-list" class="cache-list"></div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- 终端 -->
+  <section id="terminal-panel">
+    <div class="terminal-header">
+      <span class="terminal-title">▶ 终端输出</span>
+      <span class="terminal-lang" id="terminal-lang"></span>
+      <button id="term-copy-btn" class="btn-term-icon" title="复制输出">📋</button>
+      <button id="term-clear-btn" class="btn-term-icon" title="清空输出">🗑</button>
+      <button id="run-btn" class="btn-run">▶ 运行 <kbd>Ctrl+R</kbd></button>
+    </div>
+    <div id="terminal-output" class="terminal-body"><div class="terminal-placeholder">按 Ctrl+R 或点击「▶ 运行」模拟执行代码</div></div>
+  </section>
+
+  <footer id="statusbar">
+    <span id="status-lang">语言: C++</span>
+    <span id="status-lines">行数: 0</span>
+    <span id="status-ast">AST: -</span>
+    <span id="status-connection">🔴 未连接</span>
+    <span id="status-api">API: -</span>
+  </footer>
+</div>
+
+<!-- 提问弹窗 -->
+<div id="ask-popup" class="ask-popup hidden">
+  <div class="ask-popup-backdrop"></div>
+  <div class="ask-popup-card">
+    <div class="ask-popup-header">💬 提问选中内容</div>
+    <div class="ask-selection-preview" id="ask-preview"></div>
+    <div class="ask-input-row">
+      <input id="ask-input" type="text" placeholder="输入你的问题..." />
+      <button id="ask-submit-btn" class="btn-primary">发送</button>
+    </div>
+    <div class="ask-popup-actions">
+      <button id="ask-cancel-btn" class="btn-small">取消</button>
+    </div>
+  </div>
+</div>
+
+  <!-- 问答抽屉 -->
+  <aside id="ask-drawer" class="ask-drawer collapsed">
+    <div class="ask-drawer-tabs">
+      <div class="ask-drawer-tab" id="ask-drawer-tab" title="问答">💬</div>
+    </div>
+    <div class="ask-drawer-body">
+      <div class="ask-drawer-header">
+        <span>💬 问答</span>
+        <button id="ask-drawer-clear" class="btn-icon">🗑</button>
+      </div>
+      <div id="ask-drawer-content" class="ask-drawer-content">
+        <div class="ask-drawer-placeholder">选中代码或文字后提问，回答将显示在这里</div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Toast -->
+  <div id="toast" class="toast hidden"></div>
+
+<!-- API 配置弹窗 -->
+<div id="api-setup-overlay" class="api-setup-overlay hidden">
+  <div class="api-setup-card">
+    <h2>⚙ API 配置</h2>
+    <p class="api-setup-desc">配置 AI 服务连接信息，保存后即时生效</p>
+    <div class="api-setup-row"><label for="api-provider">提供商</label><select id="api-provider"><option value="deepseek">DeepSeek</option><option value="openai">OpenAI</option><option value="custom">自定义</option></select></div>
+    <div class="api-setup-row"><label for="api-key-input">API Key</label><span class="api-key-wrap"><input id="api-key-input" type="password" placeholder="sk-..." /><button id="api-key-toggle" class="input-clear-btn">👁</button></span></div>
+    <div class="api-setup-row"><label for="api-base-input">API Base URL</label><input id="api-base-input" type="text" placeholder="https://api.deepseek.com" /></div>
+    <div class="api-setup-row"><label for="api-model-input">模型名</label><input id="api-model-input" type="text" placeholder="deepseek-chat" /></div>
+    <div id="api-setup-status" class="api-setup-status hidden"></div>
+    <div class="api-setup-actions"><button id="api-save-btn" class="btn-primary">保存并连接</button><button id="api-skip-btn" class="btn-small hidden">跳过</button></div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/monaco-editor@0.50.0/min/vs/loader.js"></script>
+<script type="module" src="/static/js/main.js"></script>
+</body>
+</html>

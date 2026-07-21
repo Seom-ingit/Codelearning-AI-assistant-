@@ -1,0 +1,52 @@
+/* ═══ layout.css — 应用骨架布局 ═══ */
+
+#app { display: flex; flex-direction: column; height: 100vh; }
+
+/* ── 顶部工具栏 ── */
+#toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: var(--header-h);
+  padding: 0 16px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.logo { font-weight: 700; font-size: 15px; color: var(--accent); user-select: none; }
+.logo::before { content: '🤖 '; }
+.toolbar-controls { display: flex; align-items: center; gap: 8px; }
+.toolbar-divider { color: var(--border); font-size: 18px; user-select: none; margin: 0 2px; }
+#reset-settings-btn { color: var(--orange); }
+#reset-settings-btn:hover { color: var(--red); }
+
+/* ── 主内容 ── */
+#main-content {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* 编辑器 + 结果 行 */
+#editor-results-row {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* ── 状态栏 ── */
+#statusbar {
+  display: flex;
+  align-items: center;
+  height: var(--statusbar-h);
+  padding: 0 16px;
+  background: var(--bg-panel);
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text-dim);
+  gap: 16px;
+  flex-shrink: 0;
+}
