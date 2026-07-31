@@ -6,9 +6,16 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 option(BUILD_PYTHON_BINDINGS "Build pybind11 Python bindings" ON)
 
-set(LLVM_ROOT "C:/Program Files/LLVM" CACHE PATH "LLVM installation root")
-set(pybind11_DIR "" CACHE PATH "Path to pybind11 cmake dir")
-
+set(LLVM_ROOT "" CACHE PATH "LLVM installation root directory")
+if(NOT LLVM_ROOT)
+    if(WIN32)
+        set(LLVM_ROOT "C:/Program Files/LLVM")
+    elseif(APPLE)
+        set(LLVM_ROOT "/usr/local/opt/llvm")
+    else()
+        set(LLVM_ROOT "/usr/lib/llvm-18")
+    endif()
+endif()
 include_directories("${LLVM_ROOT}/include")
 link_directories("${LLVM_ROOT}/lib")
 

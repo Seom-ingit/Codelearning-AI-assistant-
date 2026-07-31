@@ -1,4 +1,3 @@
-// ═══ main.js — 应用入口，连接一切 ═══
 import { state } from './state.js';
 import { $, showToast } from './utils.js';
 import * as ws from './ws.js';
@@ -10,58 +9,86 @@ import * as learn from './learn.js';
 import * as config from './config.js';
 import * as terminal from './terminal.js';
 import * as ask from './ask.js';
+import * as shortcuts from './shortcuts.js';
+import { getSamples } from './examples.js';
+
+function populateExamples() {
+  var sel = $('example-select');
+  if (!sel) return;
+  var lang = ($('lang-select') ? $('lang-select').value : 'cpp');
+  sel.innerHTML = '<option value="">📄 示例</option>';
+  getSamples(lang).forEach(function (s, i) {
+    var o = document.createElement('option');
+    o.value = String(i);
+    o.textContent = s.name;
+    sel.appendChild(o);
+  });
+}
+
+function initExamples() {
+  populateExamples();
+  var sel = $('example-select');
+  var langSel = $('lang-select');
+  if (langSel) langSel.addEventListener('change', populateExamples);
+  if (sel) sel.addEventListener('change', function () {
+    if (this.value === '') return;
+    var lang = ($('lang-select') ? $('lang-select').value : 'cpp');
+    var samples = getSamples(lang);
+    var s = samples[parseInt(this.value, 10)];
+    this.value = '';
+    if (s && state.editor) {
+      state.editor.setValue(s.code);
+      editor.updateStatusBar();
+      try { state.editor.focus(); } catch (e) {}
+      showToast('已载入示例: ' + s.name, 'success');
+    } else if (s && state.editorFallback) {
+      state.editorFallback.value = s.code;
+      editor.updateStatusBar();
+      showToast('已载入示例: ' + s.name, 'success');
+    }
+  });
+}
 
 async function boot() {
-  // 1. 初始化各模块
-  config.init();       // 应用设置到 DOM
-  analysis.init();     // 深度分析事件 + WS 处理器
-  shallow.init();      // 即时提醒
-  tree.init();         // 学习路线树
-  learn.init();        // 学习内容（注册 tree 回调）
-  terminal.init();     // 运行按钮
+  try { config.init(); } catch (e) { console.error('[boot] config', e); }
+  try { analysis.init(); } catch (e) { console.error('[boot] analysis', e); }
+  try { shallow.init(); } catch (e) { console.error('[boot] shallow', e); }
+  try { tree.init(); } catch (e) { console.error('[boot] tree', e); }
+  try { learn.init(); } catch (e) { console.error('[boot] learn', e); }
+  try { terminal.init(); } catch (e) { console.error('[boot] terminal', e); }
 
-  // 2. 加载持久化路线树
-  tree.loadTreeFromStorage();
-  tree.renderAllTree();
+  try { tree.loadTreeFromStorage(); tree.renderAllTree(); } catch (e) { console.error('[boot] tree render', e); }
 
-  // 3. 初始化 Monaco 编辑器
-  await editor.initEditor();
-  editor.setAnalyzeHandler(function () { analysis.triggerAnalysis(); });
-  ask.init();
+  try { await editor.initEditor(); } catch (e) { console.error('[boot] editor', e); }
+  try { editor.setAnalyzeHandler(function () { analysis.triggerAnalysis(); }); } catch (e) {}
+  try { ask.init(); } catch (e) { console.error('[boot] ask', e); }
 
-  // 4. 启动 WebSocket
-  ws.connect();
+  try { initExamples(); } catch (e) { console.error('[boot] examples', e); }
+  try { shortcuts.init(); } catch (e) { console.error('[boot] shortcuts', e); }
 
-  // 5. 全局快捷键（Ctrl+R 运行，Ctrl+Enter 由 Monaco 内部处理）
+  try { ws.connect(); } catch (e) { console.error('[boot] ws', e); }
+
   document.addEventListener('keydown', function (e) {
-    if (e.ctrlKey && (e.key === 'r' || e.key === 'R')) { e.preventDefault(); terminal.runCode(); }
+    if (e.ctrlKey && (e.key === 'r' || e.key === 'R')) { e.preventDefault(); try { terminal.runCode(); } catch (ex) {} }
   });
 
-  // 6. 应用持久化的语言设置到编辑器
-  var s = { lang: $('lang-select').value };
-  try { var r = localStorage.getItem('ai-assistant-settings'); if (r) s = JSON.parse(r); } catch (e) {}
-  if (s.lang && s.lang !== 'cpp') editor.setEditorLanguage(s.lang);
-  editor.updateStatusBar();
+  try {
+    var s = { lang: $('lang-select').value };
+    try { var r = localStorage.getItem('ai-assistant-settings'); if (r) s = JSON.parse(r); } catch (e) {}
+    if (s.lang && s.lang !== 'cpp') editor.setEditorLanguage(s.lang);
+    editor.updateStatusBar();
+    shallow.onEditorChange();
+  } catch (e) { console.error('[boot] settings', e); }
 
-  // 7. 初始触发即时检查
-  shallow.onEditorChange();
-
-  // 8. 缓存已清 Toast
-  ws.on('cache_cleared', function () { showToast('缓存已清空', 'success'); });
-
-  // 9. 健康检查轮询
-  async function checkHealth() {
-    try {
-      var r = await fetch('/health');
-      var d = await r.json();
-      $('status-api').textContent = d.api_configured ? 'API: ✅' : 'API: ❌';
-    } catch (e) { $('status-api').textContent = 'API: ❓'; }
-  }
-  checkHealth();
-  setInterval(checkHealth, 30000);
-
-  // 10. WebSocket 保活
-  setInterval(function () { ws.send({ action: 'ping' }); }, 25000);
+  try {
+    ws.on('cache_cleared', function () { showToast('缓存已清空', 'success'); });
+    async function checkHealth() {
+      try { var r = await fetch('/health'); var d = await r.json(); $('status-api').textContent = d.api_configured ? 'API: ✅' : 'API: ❌'; } catch (e) { $('status-api').textContent = 'API: ❓'; }
+    }
+    checkHealth();
+    setInterval(checkHealth, 30000);
+    setInterval(function () { ws.send({ action: 'ping' }); }, 25000);
+  } catch (e) { console.error('[boot] health', e); }
 }
 
 boot();

@@ -1,3 +1,4 @@
+import os
 import pathlib
 import sys
 from typing import Optional, Callable, Awaitable
@@ -13,27 +14,32 @@ from python.llm.client import DeepSeekClient
 
 
 def _resolve_config_path(config_path: str = "config.toml") -> pathlib.Path:
-    """Resolve config path, handling PyInstaller frozen mode."""
+    """Resolve config path, handling PyInstaller frozen mode.
+
+    Uses project-root-relative path (same as python.config.Config),
+    so Router and Config always read/write the same file regardless of CWD.
+    """
     p = pathlib.Path(config_path)
-    if p.is_absolute() and p.exists():
+    if p.is_absolute():
         return p
     # In frozen mode, prefer EXE directory over CWD
     if getattr(sys, 'frozen', False):
         exe_p = pathlib.Path(sys.executable).parent / config_path
         if exe_p.exists():
             return exe_p
-    return p
+    # Default: resolve relative to project root (__file__ -> python/router.py -> project root)
+    return pathlib.Path(__file__).resolve().parent.parent / config_path
 
 
 class Router:
     """Orchestrates analysis: check cache -> send to LLM -> aggregate results."""
 
-    def __init__(self, config_path: str = "config.toml"):
+    def __init__(self, config_path: str = "config.toml", use_cache: bool = True):
         self.config_path = str(_resolve_config_path(config_path))
         self.config = self._load_config(self.config_path)
         self.cache: Optional[Cache] = None
         self.client: Optional[DeepSeekClient] = None
-        self._init_services()
+        self._init_services(use_cache=use_cache)
 
     def _load_config(self, config_path: str) -> dict:
         path = pathlib.Path(config_path)
@@ -42,9 +48,9 @@ class Router:
                 return tomllib.load(f)
         return {}
 
-    def _init_services(self):
+    def _init_services(self, use_cache: bool = True):
         api = self.config.get("api", {})
-        api_key = api.get("api_key", "")
+        api_key = api.get("api_key", "") or os.environ.get("DEEPSEEK_API_KEY", "")
         if api_key and api_key != "your-deepseek-api-key-here":
             self.client = DeepSeekClient(
                 api_key=api_key,
@@ -54,7 +60,7 @@ class Router:
             )
 
         cache_cfg = self.config.get("cache", {})
-        if cache_cfg.get("enabled", True):
+        if use_cache and cache_cfg.get("enabled", True):
             self.cache = Cache(
                 db_path=cache_cfg.get("db_path", "cache.db"),
                 ttl_seconds=cache_cfg.get("ttl_hours", 24) * 3600,
@@ -111,7 +117,7 @@ class Router:
     def reload_client(self):
         """Hot-reload LLM client after config change (e.g. API key update)."""
         api = self.config.get("api", {})
-        api_key = api.get("api_key", "")
+        api_key = api.get("api_key", "") or os.environ.get("DEEPSEEK_API_KEY", "")
         if api_key and api_key != "your-deepseek-api-key-here":
             self.client = DeepSeekClient(
                 api_key=api_key,

@@ -50,3 +50,20 @@
   gap: 16px;
   flex-shrink: 0;
 }
+
+@media (max-width: 900px) {
+  #editor-results-row { flex-direction: column; }
+  #editor-panel { height: 55%; }
+  #results-panel { width: 100% !important; height: 45%; }
+  #splitter-bar { display: none; }
+  .toolbar-controls { gap: 4px; }
+  .toolbar-controls select { padding: 4px 6px; font-size: 11px; }
+  #plan-panel .learn-row { flex-wrap: wrap; }
+}
+
+@media (max-width: 600px) {
+  #toolbar { flex-wrap: wrap; height: auto; padding: 8px; gap: 4px; }
+  .toolbar-controls { flex-wrap: wrap; }
+  #terminal-panel { max-height: 150px; }
+  #statusbar { font-size: 10px; gap: 8px; }
+}

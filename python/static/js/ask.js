@@ -1,5 +1,5 @@
 import { state } from './state.js';
-import { $, escapeHtml, showToast } from './utils.js';
+import { $, escapeHtml, showToast, getCommonFunctions } from './utils.js';
 import { send, on } from './ws.js';
 import { simpleMarkdown } from './markdown.js';
 
@@ -8,25 +8,29 @@ var _floatBtn = null;
 var _activeSelection = null;
 var _activeLang = 'python';
 var _floatBtnSelection = '';
+var _floatBtnLang = null;
+var _openPopupVisible = false;
 
 var LANG_MAP = {
   cpp:'cpp', c:'cpp', python:'python', javascript:'javascript',
-  typescript:'javascript', go:'go', rust:'rust', java:'java', csharp:'java',
+  typescript:'javascript', go:'go', rust:'rust', java:'java', csharp:'csharp',
 };
 
 function _getLearnLang(lang) { return LANG_MAP[lang] || lang || 'python'; }
 
-function _ensureAnswerArea() {
-  var drawer = $('ask-drawer');
+function _showAskPanel() {
+  $('learning-tree-section').classList.add('hidden');
+  $('ask-panel').classList.remove('hidden');
+  var drawer = $('tree-drawer');
   if (drawer) drawer.classList.remove('collapsed');
+}
 
+function _ensureAnswerArea() {
+  _showAskPanel();
   var content = $('ask-drawer-content');
   if (!content) return null;
-
-  // 移除占位文字
   var ph = content.querySelector('.ask-drawer-placeholder');
   if (ph) ph.remove();
-
   var body = document.getElementById('ask-drawer-body-content');
   if (!body) {
     body = document.createElement('div');
@@ -37,6 +41,7 @@ function _ensureAnswerArea() {
 }
 
 function _openPopup(selection, source, lang) {
+  _openPopupVisible = true;
   _activeSelection = selection;
   _activeLang = lang;
   var preview = $('ask-preview');
@@ -48,6 +53,7 @@ function _openPopup(selection, source, lang) {
 
 function _closePopup() {
   $('ask-popup').classList.add('hidden');
+  _openPopupVisible = false;
   if (_activeSelection && _floatBtn) _floatBtn.style.display = 'block';
 }
 
@@ -59,34 +65,64 @@ function _submitAsk() {
 
   var body = _ensureAnswerArea();
   if (!body) return;
+  var lang = (($('learn-lang-select') && $('learn-lang-select').value) || ($('lang-select') && $('lang-select').value) || _activeLang || 'python');
   body.innerHTML = '<div class="ask-question-block">💬 <strong>Q:</strong> ' + escapeHtml(question) + '</div><div class="ask-selection-snippet">' + escapeHtml(_activeSelection.length > 80 ? _activeSelection.substring(0, 80) + '...' : _activeSelection) + '</div><div class="streaming-indicator">⏳ 生成回答...</div>';
   _pendingAnswer = '';
 
-  send({ action: 'ask_code', selection: _activeSelection, question: question, language: _activeLang });
+  send({ action: 'ask_code', selection: _activeSelection, question: question, language: lang });
+}
+
+function _ensureFloatBtn() {
+  if (_floatBtn) return _floatBtn;
+  _floatBtn = document.createElement('button');
+  _floatBtn.id = 'ask-float-btn';
+  _floatBtn.textContent = '💬';
+  _floatBtn.title = '提问选中内容';
+  _floatBtn.style.cssText = 'position:fixed;z-index:1500;font-size:20px;width:36px;height:36px;border-radius:50%;border:none;background:var(--accent);color:var(--bg);cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.4);display:none;line-height:36px;text-align:center;';
+  document.body.appendChild(_floatBtn);
+  _floatBtn.addEventListener('click', function (e) {
+    e.stopPropagation();
+    if (_floatBtnSelection) {
+      var lang = _floatBtnLang || (($('learn-lang-select') && $('learn-lang-select').value) || ($('lang-select') && $('lang-select').value) || 'python');
+      _openPopup(_floatBtnSelection, 'panel', lang);
+    }
+  });
+  return _floatBtn;
 }
 
 function _showFloatBtn(x, y) {
   var sel = window.getSelection();
   _floatBtnSelection = sel ? sel.toString().trim() : '';
   if (!_floatBtnSelection || _floatBtnSelection.length < 3) return;
-  if (!_floatBtn) {
-    _floatBtn = document.createElement('button');
-    _floatBtn.id = 'ask-float-btn';
-    _floatBtn.textContent = '💬';
-    _floatBtn.title = '提问选中内容';
-    _floatBtn.style.cssText = 'position:fixed;z-index:1500;font-size:20px;width:36px;height:36px;border-radius:50%;border:none;background:var(--accent);color:var(--bg);cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.4);display:none;line-height:36px;text-align:center;';
-    document.body.appendChild(_floatBtn);
-    _floatBtn.addEventListener('click', function (e) {
-      e.stopPropagation();
-      if (_floatBtnSelection) {
-        var ll = $('learn-lang-select'); var ls = $('lang-select');
-        var lang = (ll && ll.value) || (ls && ls.value) || 'python';
-        _openPopup(_floatBtnSelection, 'panel', lang);
-      }
-    });
-  }
+  _floatBtnLang = null;
+  _ensureFloatBtn();
   _floatBtn.style.left = Math.min(x + 10, window.innerWidth - 56) + 'px';
   _floatBtn.style.top = Math.max(y - 46, 10) + 'px';
+  _floatBtn.style.display = 'block';
+}
+
+// 编辑器内选中代码 → 光标附近悬浮 💬 按钮
+function _showEditorFloatBtn() {
+  if (!state.editor || !state.editor.getModel) return;
+  var sel = state.editor.getSelection();
+  if (!sel || sel.isEmpty()) { _hideFloatBtn(); return; }
+  var code = state.editor.getModel().getValueInRange(sel);
+  if (!code || !code.trim()) { _hideFloatBtn(); return; }
+  _floatBtnSelection = code.trim();
+  _floatBtnLang = state.editor.getModel().getLanguageId();
+  _ensureFloatBtn();
+  try {
+    var pos = state.editor.getScrolledVisiblePosition({ lineNumber: sel.startLineNumber, column: sel.startColumn });
+    var rect = state.editor.getDomNode().getBoundingClientRect();
+    var left = rect.left + pos.left + 10;
+    var top = rect.top + pos.top - 46;
+    _floatBtn.style.left = Math.min(Math.max(left, 10), window.innerWidth - 56) + 'px';
+    _floatBtn.style.top = Math.max(top, 10) + 'px';
+  } catch (e) {
+    _floatBtn.style.left = 'auto';
+    _floatBtn.style.right = '16px';
+    _floatBtn.style.top = '70px';
+  }
   _floatBtn.style.display = 'block';
 }
 
@@ -96,7 +132,7 @@ function _hideFloatBtn() {
 
 function _injectLearnButtons(body) {
   if (body.querySelector('.ask-learn-btn')) return;
-  var concepts = body.textContent.match(/[一-龥\u3000-\u303F]{2,10}(?:法|器|式|类|型|树|表|栈|队|列|图|算法|语句|函数|方法|对象|协议|模式|编程|结构|指针|引用|继承|多态|接口|异常|线程|进程|内存|文件|网络|数据)/g);
+  var concepts = body.textContent.match(/[一-龥]{2,10}(?:法|器|式|类|型|树|表|栈|队|列|图|算法|语句|函数|方法|对象|协议|模式|编程|结构|指针|引用|继承|多态|接口|异常|线程|进程|内存|文件|网络|数据)/g);
   if (!concepts || !concepts.length) return;
   var unique = {};
   concepts.forEach(function (c) { unique[c] = true; });
@@ -112,7 +148,6 @@ function _injectLearnButtons(body) {
       var lang = _getLearnLang(_activeLang);
       $('learn-custom-input').value = concept;
       $('learn-lang-select').value = lang;
-      // emit event so learn.js can pick it up
       var evt = new CustomEvent('ask-start-learn', { detail: { topic: concept, lang: lang } });
       document.dispatchEvent(evt);
     });
@@ -122,7 +157,6 @@ function _injectLearnButtons(body) {
 }
 
 export function init() {
-  // Monaco editor right-click
   if (state.editor) {
     state.editor.addAction({
       id: 'ask-selected-code',
@@ -137,49 +171,55 @@ export function init() {
         _openPopup(code, 'editor', ed.getModel().getLanguageId());
       }
     });
+
+    // 选中代码时在光标附近显示悬浮提问按钮
+    state.editor.onDidChangeCursorSelection(function () {
+      if (_openPopupVisible) return;
+      _showEditorFloatBtn();
+    });
   }
 
-  // Results panel text selection
+  function _onTextSelect(e) {
+    if (e.target.closest('input,textarea,button,select')) return;
+    setTimeout(function () {
+      var sel = window.getSelection();
+      if (!sel || !sel.anchorNode) { _hideFloatBtn(); return; }
+      var container = $('results-content');
+      var drawer = $('tree-drawer');
+      var node = sel.anchorNode;
+      var inContainer = container && (container === node || container.contains(node));
+      var inDrawer = drawer && (drawer === node || drawer.contains(node));
+      if (!inContainer && !inDrawer) { _hideFloatBtn(); return; }
+      _showFloatBtn(e.clientX, e.clientY);
+    }, 10);
+  }
   var panel = $('results-content');
   if (panel) {
-    panel.addEventListener('mouseup', function (e) {
-      if (e.target.closest('input,textarea,button,select')) return;
-      setTimeout(function () {
-        var sel = window.getSelection();
-        if (!sel || !sel.anchorNode) { _hideFloatBtn(); return; }
-        if (!(panel === sel.anchorNode || panel.contains(sel.anchorNode))) {
-          _hideFloatBtn(); return;
-        }
-        _showFloatBtn(e.clientX, e.clientY);
-      }, 10);
-    });
+    panel.addEventListener('mouseup', _onTextSelect);
     panel.addEventListener('scroll', function () { _hideFloatBtn(); });
   }
+  var drawerBody = $('ask-drawer-content');
+  if (drawerBody) {
+    drawerBody.addEventListener('mouseup', _onTextSelect);
+    drawerBody.addEventListener('scroll', function () { _hideFloatBtn(); });
+  }
 
-  // Hide float button on click outside (except popup / drawer / button itself)
   document.addEventListener('mousedown', function (e) {
-    if (_floatBtn && e.target !== _floatBtn && !e.target.closest('#ask-popup') && !e.target.closest('#ask-drawer')) _hideFloatBtn();
+    if (_floatBtn && e.target !== _floatBtn && !e.target.closest('#ask-popup') && !e.target.closest('#tree-drawer')) _hideFloatBtn();
   });
 
-  // Popup buttons
   $('ask-submit-btn').addEventListener('click', _submitAsk);
   $('ask-cancel-btn').addEventListener('click', _closePopup);
   $('ask-input').addEventListener('keydown', function (e) {
     if (e.key === 'Enter') _submitAsk();
   });
 
-  // 抽屉标签切换
-  $('ask-drawer-tab').addEventListener('click', function () {
-    $('ask-drawer').classList.toggle('collapsed');
+  $('ask-popup').addEventListener('click', function (e) {
+    if (e.target === $('ask-popup') || e.target.classList.contains('ask-popup-backdrop')) {
+      _closePopup();
+    }
   });
-  // 点击抽屉外部自动收起（排除弹窗内的点击）
-  document.addEventListener('click', function (e) {
-    var drawer = $('ask-drawer');
-    if (!drawer || drawer.classList.contains('collapsed')) return;
-    if (drawer.contains(e.target) || e.target.closest('#ask-popup')) return;
-    drawer.classList.add('collapsed');
-  });
-  // 清空问答内容
+
   $('ask-drawer-clear').addEventListener('click', function () {
     var content = $('ask-drawer-content');
     if (content) {
@@ -195,7 +235,6 @@ export function init() {
     }
   });
 
-  // WS handlers
   on('ask_text', function (msg) {
     _pendingAnswer += msg.content;
     var body = document.getElementById('ask-drawer-body-content');
@@ -215,12 +254,98 @@ export function init() {
     }
     _pendingAnswer = '';
   });
+  on('error', function (msg) {
+    if (msg.source && msg.source !== 'ask') return;
+    var body = document.getElementById('ask-drawer-body-content');
+    if (body) {
+      var ind = body.querySelector('.streaming-indicator');
+      if (ind) ind.remove();
+      body.innerHTML = simpleMarkdown(_pendingAnswer);
+      var errDiv = document.createElement('div');
+      errDiv.style.color = 'var(--red)';
+      errDiv.style.padding = '8px 0';
+      errDiv.style.fontSize = '13px';
+      errDiv.textContent = '❌ ' + (msg.message || '请求失败，请重试');
+      body.appendChild(errDiv);
+    }
+    _pendingAnswer = '';
+  });
 
-  // Learn from answer
   document.addEventListener('ask-start-learn', function (e) {
     $('learn-custom-input').value = e.detail.topic;
     $('learn-lang-select').value = e.detail.lang;
     var startBtn = $('learn-start-btn');
     if (startBtn) startBtn.click();
   });
+}
+
+export function askAboutFunc(funcInfo) {
+  var text = funcInfo.signature || funcInfo.name + '(...)';
+  var lang = $('lang-select') ? $('lang-select').value : 'python';
+  _activeSelection = text;
+  _activeLang = lang;
+  var preview = $('ask-preview');
+  if (preview) preview.textContent = text;
+  var input = $('ask-input');
+  if (input) input.value = '';
+  var popup = $('ask-popup');
+  if (popup) popup.classList.remove('hidden');
+  setTimeout(function () { if (input) input.focus(); }, 100);
+  // Notify the drawer is in Q&A mode
+  var dt = $('tree-drawer');
+  if (dt) dt.classList.remove('collapsed');
+  var ap = $('ask-panel');
+  var lt = $('learning-tree-section');
+  if (ap) ap.classList.remove('hidden');
+  if (lt) lt.classList.add('hidden');
+}
+
+export function showModuleFuncs(moduleName) {
+  var funcs = getCommonFunctions(moduleName);
+  if (!funcs || !funcs.length) {
+    askAboutFuncAuto({ name: moduleName }, '深度解析 ' + moduleName + ' 库的设计原理和核心功能');
+    return;
+  }
+  _showAskPanel();
+  var content = $('ask-drawer-content');
+  if (!content) return;
+  var ph = content.querySelector('.ask-drawer-placeholder');
+  if (ph) ph.remove();
+  var body = document.getElementById('ask-drawer-body-content');
+  if (!body) {
+    body = document.createElement('div');
+    body.id = 'ask-drawer-body-content';
+    content.appendChild(body);
+  }
+  var html = '<div class="section-block"><div class="section-title">📦 ' + escapeHtml(moduleName) + ' <span class="module-count">' + funcs.length + ' 个核心函数</span></div><div class="ml-func-grid">';
+  funcs.forEach(function (item) {
+    var fn = typeof item === 'string' ? item : item.fn;
+    var desc = typeof item === 'string' ? '' : (item.desc || '');
+    html += '<div class="ml-func-card" data-fn="' + escapeHtml(fn) + '" data-module="' + escapeHtml(moduleName) + '">';
+    html += '<span class="ml-fc-name">' + escapeHtml(fn) + '</span>';
+    if (desc) html += '<span class="ml-fc-desc">' + escapeHtml(desc) + '</span>';
+    html += '</div>';
+  });
+  html += '</div></div>';
+  body.innerHTML = html;
+  body.querySelectorAll('.ml-func-card').forEach(function (el) {
+    el.addEventListener('click', function () {
+      var fn = this.dataset.fn;
+      var mod = this.dataset.module;
+      askAboutFuncAuto({ name: fn }, '深度解析 ' + mod + ' 中 `' + fn + '` 的功能、参数、返回值和使用示例');
+    });
+  });
+}
+
+export function askAboutFuncAuto(funcInfo, question) {
+  var text = funcInfo.signature || funcInfo.name + '(...)';
+  var lang = ($('learn-lang-select') && $('learn-lang-select').value) || ($('lang-select') && $('lang-select').value) || 'python';
+  _activeSelection = text;
+  _activeLang = lang;
+  _pendingAnswer = '';
+  var body = _ensureAnswerArea();
+  if (!body) return;
+  var q = question || '解释 `' + funcInfo.name + '` 函数的功能和用法';
+  body.innerHTML = '<div class="ask-question-block">💬 <strong>Q:</strong> ' + escapeHtml(q) + '</div><div class="ask-selection-snippet">' + escapeHtml(text.length > 80 ? text.substring(0, 80) + '...' : text) + '</div><div class="streaming-indicator">⏳ 生成回答...</div>';
+  send({ action: 'ask_code', selection: text, question: q, language: lang });
 }

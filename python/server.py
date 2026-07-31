@@ -13,17 +13,27 @@ import sys
 _project_root = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_project_root))
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 
 from python.router import Router
 from python.config import Config
-from python.aggregator import format_result
 from python.models import AnalysisMode, AnalysisRequest, AnalysisResult, Finding
 from python.ast_engine import analyze_code as ts_analyze, get_supported_languages
+from python.llm.client import _strip_fences
 
 app = FastAPI(title="AI Programming Assistant", version="1.0")
+
+
+@app.middleware("http")
+async def add_no_cache_headers(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/static/") or request.url.path == "/":
+        response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
+    return response
 
 _analysis_tasks: dict = {}
 
@@ -66,6 +76,7 @@ async def ast_check(req: dict):
                     for f in result.findings
                 ],
                 "functions": result.functions,
+                "functions_detail": result.functions_detail,
             }
         return {"ok": False, "findings": [], "error": result.error}
     except Exception as e:
@@ -145,7 +156,7 @@ async def get_api_config():
 
 _PROVIDERS = {
     "deepseek": {"base_url": "https://api.deepseek.com", "model": "deepseek-chat"},
-    "openai": {"base_url": "https://api.openai.com/v1", "model": "gpt-4o"},
+    "openai": {"base_url": "https://api.openai.com", "model": "gpt-4o"},
 }
 
 
@@ -182,6 +193,36 @@ async def get_providers():
     return {"ok": True, "providers": _PROVIDERS}
 
 
+@app.post("/config/api/test")
+async def test_api_config(req: dict):
+    """Test a submitted API config (not yet saved) with a minimal call."""
+    from python.llm.client import DeepSeekClient
+
+    provider = req.get("provider", "custom")
+    api_key = (req.get("api_key") or "").strip()
+    base_url = (req.get("base_url") or "").strip()
+    model = (req.get("model") or "").strip()
+
+    preset = _PROVIDERS.get(provider, {})
+    if not base_url:
+        base_url = preset.get("base_url", "https://api.deepseek.com")
+    if not model:
+        model = preset.get("model", "deepseek-chat")
+    if not api_key:
+        return {"ok": False, "error": "API Key 不能为空"}
+
+    test_client = None
+    try:
+        test_client = DeepSeekClient(api_key=api_key, base_url=base_url, model=model, timeout=10)
+        await test_client.ping()
+        return {"ok": True, "model": model}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+    finally:
+        if test_client:
+            await test_client.close()
+
+
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
     await websocket.accept()
@@ -192,7 +233,7 @@ async def websocket_endpoint(websocket: WebSocket):
             try:
                 msg = json.loads(raw)
             except json.JSONDecodeError:
-                await websocket.send_json({"type": "error", "message": "Invalid JSON"})
+                await websocket.send_json({"type": "error", "source": "ws", "message": "Invalid JSON"})
                 continue
 
             action = msg.get("action", "")
@@ -223,14 +264,17 @@ async def websocket_endpoint(websocket: WebSocket):
             elif action == "config_api":
                 await handle_config_api(websocket, msg)
             else:
-                await websocket.send_json({"type": "error", "message": f"Unknown action: {action}"})
+                await websocket.send_json({"type": "error", "source": "ws", "message": f"Unknown action: {action}"})
 
     except WebSocketDisconnect:
-        pass
+        task = _analysis_tasks.pop(id(websocket), None)
+        if task and not task.done():
+            task.cancel()
 
 
 async def _run_analysis(websocket: WebSocket, msg: dict):
     """Run analysis in background task; supports cancellation."""
+    req_id = msg.get("request_id", 0)
     try:
         mode_str = msg.get("mode", "review")
         mode_map = {
@@ -249,12 +293,12 @@ async def _run_analysis(websocket: WebSocket, msg: dict):
         )
 
         if not request.code.strip():
-            await websocket.send_json({"type": "error", "message": "No code provided"})
+            await websocket.send_json({"type": "error", "source": "analysis", "request_id": req_id, "message": "No code provided"})
             return
 
         if not router.client:
             await websocket.send_json({
-                "type": "error",
+                "type": "error", "source": "analysis", "request_id": req_id,
                 "message": "API key not configured. Edit config.toml to set api_key."
             })
             return
@@ -264,44 +308,42 @@ async def _run_analysis(websocket: WebSocket, msg: dict):
         async for event in router.route_stream(request):
             if event["type"] == "text":
                 accumulated += event["content"]
-                await websocket.send_json({"type": "text", "content": event["content"]})
+                await websocket.send_json({"type": "text", "request_id": req_id, "content": event["content"]})
             elif event["type"] == "error":
-                await websocket.send_json({"type": "error", "message": event["content"]})
+                await websocket.send_json({"type": "error", "source": "analysis", "request_id": req_id, "message": event["content"]})
                 return
 
         # Parse result and send structured data
         if accumulated:
             parsed = parse_llm_response(accumulated, mode)
             if parsed:
-                await websocket.send_json({"type": "findings", "data": parsed.get("findings", [])})
+                await websocket.send_json({"type": "findings", "request_id": req_id, "data": parsed.get("findings", [])})
 
                 if mode == AnalysisMode.LEARN_PLAN:
                     await websocket.send_json({
-                        "type": "plan_alignment",
+                        "type": "plan_alignment", "request_id": req_id,
                         "data": {
                             "plan": parsed.get("plan_assessment", {}),
                             "implementation": parsed.get("implementation_assessment", {}),
                         }
                     })
                     if parsed.get("hints"):
-                        await websocket.send_json({"type": "hints", "data": parsed["hints"]})
+                        await websocket.send_json({"type": "hints", "request_id": req_id, "data": parsed["hints"]})
                 else:
-                    # review / learn_free: 统一发送教学反馈
                     if parsed.get("intent") or parsed.get("inferred_intent"):
                         await websocket.send_json({
-                            "type": "intent", "data": parsed.get("intent") or parsed["inferred_intent"]
+                            "type": "intent", "request_id": req_id, "data": parsed.get("intent") or parsed["inferred_intent"]
                         })
                     if parsed.get("good") or parsed.get("good_points"):
                         await websocket.send_json({
-                            "type": "good_points", "data": parsed.get("good") or parsed["good_points"]
+                            "type": "good_points", "request_id": req_id, "data": parsed.get("good") or parsed["good_points"]
                         })
                     if parsed.get("hints"):
-                        await websocket.send_json({"type": "hints", "data": parsed["hints"]})
+                        await websocket.send_json({"type": "hints", "request_id": req_id, "data": parsed["hints"]})
 
                 if parsed.get("summary"):
-                    await websocket.send_json({"type": "summary", "data": parsed["summary"]})
+                    await websocket.send_json({"type": "summary", "request_id": req_id, "data": parsed["summary"]})
 
-                # Cache directly without a second LLM call
                 if router.cache:
                     try:
                         cache_findings = [
@@ -332,30 +374,33 @@ async def _run_analysis(websocket: WebSocket, msg: dict):
                     except Exception:
                         pass
             else:
-                # Parsing failed — send warning and empty findings
                 await websocket.send_json({
-                    "type": "error",
+                    "type": "error", "source": "analysis", "request_id": req_id,
                     "message": "AI 返回结果格式异常，请重试"
                 })
-                await websocket.send_json({"type": "findings", "data": []})
+                await websocket.send_json({"type": "findings", "request_id": req_id, "data": []})
 
-        await websocket.send_json({"type": "done"})
+        await websocket.send_json({"type": "done", "request_id": req_id})
     except asyncio.CancelledError:
-        await websocket.send_json({"type": "cancelled"})
+        await websocket.send_json({"type": "cancelled", "request_id": req_id})
     except Exception as e:
-        await websocket.send_json({"type": "error", "message": str(e)})
+        await websocket.send_json({"type": "error", "source": "analysis", "request_id": req_id, "message": str(e)})
     finally:
         _analysis_tasks.pop(id(websocket), None)
 
 
-async def handle_analyze(websocket: WebSocket, msg: dict):
-    # Cancel any existing analysis for this connection
+def _spawn_task(websocket: WebSocket, coro):
+    """Run a long-running stream in background so it can be cancelled."""
     prev = _analysis_tasks.pop(id(websocket), None)
     if prev and not prev.done():
         prev.cancel()
-
-    task = asyncio.create_task(_run_analysis(websocket, msg))
+    task = asyncio.create_task(coro)
     _analysis_tasks[id(websocket)] = task
+    return task
+
+
+async def handle_analyze(websocket: WebSocket, msg: dict):
+    _spawn_task(websocket, _run_analysis(websocket, msg))
 
 
 async def handle_config_api(websocket: WebSocket, msg: dict):
@@ -391,7 +436,7 @@ async def handle_shallow(websocket: WebSocket, msg: dict):
     if not code.strip():
         return
     if not router.client:
-        await websocket.send_json({"type": "error", "message": "API key not configured"})
+        await websocket.send_json({"type": "error", "source": "shallow", "message": "API key not configured"})
         return
 
     try:
@@ -402,28 +447,38 @@ async def handle_shallow(websocket: WebSocket, msg: dict):
 
 
 async def handle_learn_topic(websocket: WebSocket, msg: dict):
-    """Generate structured learning content for a topic."""
+    """Generate structured learning content for a topic (cancellable)."""
+    _spawn_task(websocket, _run_learn_topic(websocket, msg))
+
+
+async def _run_learn_topic(websocket: WebSocket, msg: dict):
     topic = msg.get("topic", "")
     language = msg.get("language", "cpp")
     custom = msg.get("custom", "")
 
     if not topic and not custom:
-        await websocket.send_json({"type": "error", "message": "No topic specified"})
+        await websocket.send_json({"type": "error", "source": "learn", "message": "No topic specified"})
         return
     if not router.client:
-        await websocket.send_json({"type": "error", "message": "API key not configured"})
+        await websocket.send_json({"type": "error", "source": "learn", "message": "API key not configured"})
         return
 
     subject = custom.strip() if custom else topic
     accumulated = ""
 
-    async for event in router.client.learn_topic_stream(language, subject):
-        if event["type"] == "text":
-            accumulated += event["content"]
-            await websocket.send_json({"type": "learn_content", "content": event["content"]})
-        elif event["type"] == "error":
-            await websocket.send_json({"type": "error", "message": event["content"]})
-            return
+    try:
+        async for event in router.client.learn_topic_stream(language, subject):
+            if event["type"] == "text":
+                accumulated += event["content"]
+                await websocket.send_json({"type": "learn_content", "content": event["content"]})
+            elif event["type"] == "error":
+                await websocket.send_json({"type": "error", "source": "learn", "message": event["content"]})
+                return
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:
+        await websocket.send_json({"type": "error", "source": "learn", "message": str(e)})
+        return
 
     await websocket.send_json({"type": "learn_done"})
 
@@ -433,24 +488,24 @@ async def handle_practice_answer(websocket: WebSocket, msg: dict):
     topic = msg.get("topic", "")
     language = msg.get("language", "cpp")
     if not router.client:
-        await websocket.send_json({"type": "error", "message": "API key not configured"})
+        await websocket.send_json({"type": "error", "source": "learn", "message": "API key not configured"})
         return
 
     try:
         answer = await router.client.practice_answer(language, topic)
         await websocket.send_json({"type": "practice_answer", "code": answer})
     except Exception as e:
-        await websocket.send_json({"type": "error", "message": str(e)})
+        await websocket.send_json({"type": "error", "source": "learn", "message": str(e)})
 
 
 async def handle_generate_route(websocket: WebSocket, msg: dict):
     """Generate learning route from a user's idea. AI picks the best language."""
     idea = (msg.get("idea", "") or "").strip()
     if not idea:
-        await websocket.send_json({"type": "error", "message": "请描述你想实现的功能"})
+        await websocket.send_json({"type": "error", "source": "plan", "message": "请描述你想实现的功能"})
         return
     if not router.client:
-        await websocket.send_json({"type": "error", "message": "API key not configured"})
+        await websocket.send_json({"type": "error", "source": "plan", "message": "API key not configured"})
         return
 
     try:
@@ -470,19 +525,23 @@ async def handle_generate_route(websocket: WebSocket, msg: dict):
                 "language": language,
             })
     except Exception as e:
-        await websocket.send_json({"type": "error", "message": str(e)})
+        await websocket.send_json({"type": "error", "source": "plan", "message": str(e)})
 
 
 async def handle_ask_code(websocket: WebSocket, msg: dict):
-    """Answer a question about selected code/text."""
+    """Answer a question about selected code/text (cancellable)."""
+    _spawn_task(websocket, _run_ask_code(websocket, msg))
+
+
+async def _run_ask_code(websocket: WebSocket, msg: dict):
     selection = msg.get("selection", "")
     question = msg.get("question", "")
     language = msg.get("language", "python")
     if not selection or not question:
-        await websocket.send_json({"type": "error", "message": "缺少选中内容或问题"})
+        await websocket.send_json({"type": "error", "source": "ask", "message": "缺少选中内容或问题"})
         return
     if not router.client:
-        await websocket.send_json({"type": "error", "message": "API key not configured"})
+        await websocket.send_json({"type": "error", "source": "ask", "message": "API key not configured"})
         return
 
     try:
@@ -490,21 +549,16 @@ async def handle_ask_code(websocket: WebSocket, msg: dict):
             if event["type"] == "text":
                 await websocket.send_json({"type": "ask_text", "content": event["content"]})
             elif event["type"] == "error":
-                await websocket.send_json({"type": "error", "message": event["content"]})
+                await websocket.send_json({"type": "error", "source": "ask", "message": event["content"]})
                 return
         await websocket.send_json({"type": "ask_done"})
+    except asyncio.CancelledError:
+        raise
     except Exception as e:
-        await websocket.send_json({"type": "error", "message": str(e)})
+        await websocket.send_json({"type": "error", "source": "ask", "message": str(e)})
 
 
-def _strip_fences(text: str) -> str:
-    text = text.strip()
-    for fence in ("```json", "```"):
-        if text.startswith(fence):
-            text = text[len(fence):]
-        if text.endswith("```"):
-            text = text[:-3]
-    return text.strip()
+
 
 
 def _normalize_findings(findings: list) -> list:
@@ -513,9 +567,9 @@ def _normalize_findings(findings: list) -> list:
         normalized.append({
             "severity": f.get("severity", "info"),
             "line": f.get("line"),
-            "message": f.get("msg") or f.get("message", ""),
-            "suggestion": f.get("fix") or f.get("suggestion"),
-            "category": f.get("cat") or f.get("category", ""),
+            "message": f.get("msg") if f.get("msg") else f.get("message", ""),
+            "suggestion": f.get("fix") if f.get("fix") else f.get("suggestion"),
+            "category": f.get("cat") if f.get("cat") else f.get("category", ""),
         })
     return normalized
 

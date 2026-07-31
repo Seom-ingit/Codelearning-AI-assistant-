@@ -16,6 +16,7 @@
 <body>
 
 <div id="app">
+  <div id="disconnect-banner" class="hidden">🔴 WebSocket 连接断开，正在重试...</div>
   <header id="toolbar">
     <span class="logo">AI 编程助理</span>
     <div class="toolbar-controls">
@@ -39,7 +40,11 @@
         <option value="rust">Rust</option>
         <option value="java">Java</option>
       </select>
+      <select id="example-select" title="载入示例代码">
+        <option value="">📄 示例</option>
+      </select>
       <span class="toolbar-divider">|</span>
+      <button id="theme-toggle" class="btn-icon" title="切换主题">🌙</button>
       <button id="analyze-btn" class="btn-primary">🤖 深度分析</button>
       <button id="settings-btn" class="btn-icon">⚙</button>
       <button id="reset-settings-btn" class="btn-icon">↺</button>
@@ -74,6 +79,7 @@
         <div class="panel-header">
           <span>💡 分析结果</span>
           <div class="panel-header-right">
+            <button id="copy-results-btn" class="btn-icon" title="复制结果">📋</button>
             <div id="history-dots" class="history-dots">
               <span class="history-dot active" data-idx="0">●</span>
               <span class="history-dot" data-idx="1">○</span>
@@ -100,11 +106,12 @@
     </div>
   </main>
 
-  <!-- 学习路线抽屉 -->
+  <!-- 统一抽屉：学习路线 + 问答 -->
   <aside id="tree-drawer" class="tree-drawer collapsed">
     <div class="tree-tabs">
       <div class="tree-drawer-tab" id="tree-drawer-tab" title="学习路线">📑</div>
       <div class="tree-drawer-tab" id="next-chapter-tab" title="下一章">▼</div>
+      <div class="tree-drawer-tab" id="ask-drawer-tab" title="问答">💬</div>
     </div>
     <div class="tree-drawer-body">
       <div id="learning-tree-section" class="tree-section">
@@ -126,6 +133,15 @@
             <span id="cache-count" class="cache-count"></span>
           </div>
           <div id="route-cache-list" class="cache-list"></div>
+        </div>
+      </div>
+      <div id="ask-panel" class="tree-section hidden">
+        <div class="tree-header">
+          <span>💬 问答</span>
+          <button id="ask-drawer-clear" class="btn-icon">🗑</button>
+        </div>
+        <div id="ask-drawer-content" class="ask-drawer-content">
+          <div class="ask-drawer-placeholder">选中代码或文字后提问，回答将显示在这里</div>
         </div>
       </div>
     </div>
@@ -150,6 +166,7 @@
     <span id="status-connection">🔴 未连接</span>
     <span id="status-api">API: -</span>
   </footer>
+  <div id="api-warning" class="api-warning hidden">⚠ 未配置 API Key，AI 分析功能不可用。点击 <a href="#" id="api-warning-link">⚙ 设置</a></div>
 </div>
 
 <!-- 提问弹窗 -->
@@ -168,21 +185,19 @@
   </div>
 </div>
 
-  <!-- 问答抽屉 -->
-  <aside id="ask-drawer" class="ask-drawer collapsed">
-    <div class="ask-drawer-tabs">
-      <div class="ask-drawer-tab" id="ask-drawer-tab" title="问答">💬</div>
-    </div>
-    <div class="ask-drawer-body">
-      <div class="ask-drawer-header">
-        <span>💬 问答</span>
-        <button id="ask-drawer-clear" class="btn-icon">🗑</button>
-      </div>
-      <div id="ask-drawer-content" class="ask-drawer-content">
-        <div class="ask-drawer-placeholder">选中代码或文字后提问，回答将显示在这里</div>
+  <!-- 解题思路弹窗（定思路模式） -->
+  <div id="plan-intent-overlay" class="ask-popup hidden">
+    <div class="ask-popup-backdrop"></div>
+    <div class="ask-popup-card">
+      <div class="ask-popup-header">✍️ 先描述你的解题思路</div>
+      <p class="api-setup-desc">定思路学习:先写下你的解题思路,AI 将对比「思路」与「代码实现」的差异</p>
+      <textarea id="plan-intent-input" rows="5" placeholder="例如:先遍历数组找到最大值,用一个变量记录当前最大,遍历结束后输出..."></textarea>
+      <div class="ask-popup-actions" style="justify-content:space-between;margin-top:12px;">
+        <button id="plan-intent-cancel" class="btn-small">取消</button>
+        <button id="plan-intent-ok" class="btn-primary">开始分析</button>
       </div>
     </div>
-  </aside>
+  </div>
 
   <!-- Toast -->
   <div id="toast" class="toast hidden"></div>
@@ -193,15 +208,15 @@
     <h2>⚙ API 配置</h2>
     <p class="api-setup-desc">配置 AI 服务连接信息，保存后即时生效</p>
     <div class="api-setup-row"><label for="api-provider">提供商</label><select id="api-provider"><option value="deepseek">DeepSeek</option><option value="openai">OpenAI</option><option value="custom">自定义</option></select></div>
-    <div class="api-setup-row"><label for="api-key-input">API Key</label><span class="api-key-wrap"><input id="api-key-input" type="password" placeholder="sk-..." /><button id="api-key-toggle" class="input-clear-btn">👁</button></span></div>
+    <div class="api-setup-row"><label for="api-key-input">API Key</label><span class="api-key-wrap"><input id="api-key-input" type="password" placeholder="sk-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" /><button id="api-key-toggle" class="input-clear-btn">👁</button></span></div>
     <div class="api-setup-row"><label for="api-base-input">API Base URL</label><input id="api-base-input" type="text" placeholder="https://api.deepseek.com" /></div>
     <div class="api-setup-row"><label for="api-model-input">模型名</label><input id="api-model-input" type="text" placeholder="deepseek-chat" /></div>
     <div id="api-setup-status" class="api-setup-status hidden"></div>
-    <div class="api-setup-actions"><button id="api-save-btn" class="btn-primary">保存并连接</button><button id="api-skip-btn" class="btn-small hidden">跳过</button></div>
+    <div class="api-setup-actions"><button id="api-test-btn" class="btn-small">🖥 测试连接</button><button id="api-save-btn" class="btn-primary">保存并连接</button><button id="api-skip-btn" class="btn-small hidden">跳过</button></div>
   </div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/monaco-editor@0.50.0/min/vs/loader.js"></script>
-<script type="module" src="/static/js/main.js"></script>
+<script src="/static/vendor/monaco/vs/loader.js"></script>
+<script type="module" src="/static/js/main.js?v=2"></script>
 </body>
 </html>

@@ -5,6 +5,7 @@ export const AST_IDLE_MS = 30000;
 export const state = {
   ws: null,
   editor: null,
+  editorFallback: null,
   connected: false,
   analyzing: false,
   streamingBuffer: '',

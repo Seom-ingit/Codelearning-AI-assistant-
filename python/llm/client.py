@@ -21,7 +21,7 @@ class DeepSeekClient:
     def __init__(self, api_key: str, base_url: str = "https://api.deepseek.com",
                  model: str = "deepseek-v4-flash", timeout: float = 30.0):
         self.api_key = api_key
-        self.base_url = base_url.rstrip("/")
+        self.base_url = base_url.rstrip("/").removesuffix("/v1")
         self.model = model
         self.timeout = timeout
         self.client = httpx.AsyncClient(timeout=httpx.Timeout(timeout))
@@ -44,28 +44,21 @@ class DeepSeekClient:
                 latency_ms=(time.time() - start) * 1000,
             )
 
-    async def analyze_stream(self, request: AnalysisRequest) -> AsyncIterator[dict]:
-        system_prompt, user_prompt, params = self._build_request(request)
-
-        messages = [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_prompt},
-        ]
-        payload = {
-            "model": self.model,
-            "messages": messages,
-            "stream": True,
-            **params,
-        }
+    async def _stream_chat(self, payload: dict) -> AsyncIterator[dict]:
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
             "Accept": "text/event-stream",
         }
-
         url = f"{self.base_url}/v1/chat/completions"
         buffer = ""
         async with self.client.stream("POST", url, json=payload, headers=headers) as resp:
+            if resp.status_code >= 400:
+                body = (await resp.aread()).decode("utf-8", errors="replace")
+                raise httpx.HTTPStatusError(
+                    f"HTTP {resp.status_code}: {body[:300]}",
+                    request=resp.request, response=resp,
+                )
             async for chunk in resp.aiter_bytes():
                 buffer += chunk.decode("utf-8", errors="replace")
                 while "\n\n" in buffer:
@@ -87,8 +80,26 @@ class DeepSeekClient:
                             pass
         yield {"type": "done", "content": ""}
 
+    async def analyze_stream(self, request: AnalysisRequest) -> AsyncIterator[dict]:
+        system_prompt, user_prompt, params = self._build_request(request)
+        payload = {
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            "stream": True,
+            **params,
+        }
+        async for event in self._stream_chat(payload):
+            yield event
+
     def _build_request(self, request: AnalysisRequest) -> tuple[str, str, dict]:
-        if request.mode in (AnalysisMode.REVIEW, AnalysisMode.LEARN_FREE):
+        if request.mode == AnalysisMode.REVIEW:
+            system = REVIEW_SYSTEM
+            user = REVIEW_USER.format(language=request.language, code=request.code)
+            params = {"temperature": 0.1, "max_tokens": 1024}
+        elif request.mode == AnalysisMode.LEARN_FREE:
             system = LEARN_FREE_SYSTEM
             user = LEARN_FREE_USER.format(language=request.language, code=request.code)
             params = {"temperature": 0.1, "max_tokens": 1024}
@@ -142,9 +153,9 @@ class DeepSeekClient:
             Finding(
                 severity=f.get("severity", "info"),
                 line=f.get("line"),
-                message=f.get("msg") or f.get("message", ""),
-                suggestion=f.get("fix") or f.get("suggestion"),
-                category=f.get("cat") or f.get("category", ""),
+                message=f.get("msg") if f.get("msg") else f.get("message", ""),
+                suggestion=f.get("fix") if f.get("fix") else f.get("suggestion"),
+                category=f.get("cat") if f.get("cat") else f.get("category", ""),
             )
             for f in data.get("findings", [])
         ]
@@ -316,36 +327,10 @@ class DeepSeekClient:
             ],
             "stream": True,
             "temperature": 0.1,
-            "max_tokens": 1024,
+            "max_tokens": 4096,
         }
-        headers = {
-            "Authorization": f"Bearer {self.api_key}",
-            "Content-Type": "application/json",
-            "Accept": "text/event-stream",
-        }
-        url = f"{self.base_url}/v1/chat/completions"
-        buffer = ""
-        async with self.client.stream("POST", url, json=payload, headers=headers) as resp:
-            async for chunk in resp.aiter_bytes():
-                buffer += chunk.decode("utf-8", errors="replace")
-                while "\n\n" in buffer:
-                    event, buffer = buffer.split("\n\n", 1)
-                    for line in event.split("\n"):
-                        if not line.startswith("data: "):
-                            continue
-                        data = line[6:]
-                        if data.strip() == "[DONE]":
-                            yield {"type": "done", "content": ""}
-                            return
-                        try:
-                            parsed = json.loads(data)
-                            delta = parsed.get("choices", [{}])[0].get("delta", {})
-                            content = delta.get("content", "")
-                            if content:
-                                yield {"type": "text", "content": content}
-                        except json.JSONDecodeError:
-                            pass
-        yield {"type": "done", "content": ""}
+        async for event in self._stream_chat(payload):
+            yield event
 
     async def learn_topic_stream(self, language: str, topic: str) -> AsyncIterator[dict]:
         """Stream learning content for a topic."""
@@ -367,35 +352,29 @@ class DeepSeekClient:
             "temperature": 0.3,
             "max_tokens": 2048,
         }
+        async for event in self._stream_chat(payload):
+            yield event
+
+    async def ping(self) -> None:
+        """Minimal chat call to verify API key / endpoint. Raises on failure."""
+        payload = {
+            "model": self.model,
+            "messages": [{"role": "user", "content": "ping"}],
+            "max_tokens": 1,
+            "temperature": 0,
+        }
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
-            "Accept": "text/event-stream",
         }
-
-        url = f"{self.base_url}/v1/chat/completions"
-        buffer = ""
-        async with self.client.stream("POST", url, json=payload, headers=headers) as resp:
-            async for chunk in resp.aiter_bytes():
-                buffer += chunk.decode("utf-8", errors="replace")
-                while "\n\n" in buffer:
-                    event, buffer = buffer.split("\n\n", 1)
-                    for line in event.split("\n"):
-                        if not line.startswith("data: "):
-                            continue
-                        data = line[6:]
-                        if data.strip() == "[DONE]":
-                            yield {"type": "done", "content": ""}
-                            return
-                        try:
-                            parsed = json.loads(data)
-                            delta = parsed.get("choices", [{}])[0].get("delta", {})
-                            content = delta.get("content", "")
-                            if content:
-                                yield {"type": "text", "content": content}
-                        except json.JSONDecodeError:
-                            pass
-        yield {"type": "done", "content": ""}
+        resp = await self.client.post(
+            f"{self.base_url}/v1/chat/completions",
+            json=payload, headers=headers,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        if not data.get("choices"):
+            raise RuntimeError("API 返回异常: 无 choices")
 
     async def close(self):
         await self.client.aclose()

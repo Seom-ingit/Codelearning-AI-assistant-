@@ -29,6 +29,7 @@ from rich.text import Text
 from python.router import Router
 from python.aggregator import format_result
 from python.models import AnalysisMode, AnalysisRequest
+from python.utils import ext_to_lang
 
 console = Console()
 
@@ -38,23 +39,10 @@ async def read_code(path: str) -> tuple[str, str]:
     if p.exists():
         code = p.read_text(encoding="utf-8")
         ext = p.suffix.lstrip(".")
-        lang = _ext_to_lang(ext)
+        lang = ext_to_lang(ext)
         return code, lang
     else:
         raise FileNotFoundError(f"File not found: {path}")
-
-
-def _ext_to_lang(ext: str) -> str:
-    mapping = {
-        "py": "python", "cpp": "cpp", "cc": "cpp", "cxx": "cpp",
-        "c": "c", "h": "c", "hpp": "cpp", "hxx": "cpp",
-        "js": "javascript", "ts": "typescript", "go": "go",
-        "rs": "rust", "java": "java", "rb": "ruby", "swift": "swift",
-        "kt": "kotlin", "cs": "csharp", "php": "php", "sh": "bash",
-        "sql": "sql", "html": "html", "css": "css", "json": "json",
-        "yaml": "yaml", "yml": "yaml", "toml": "toml",
-    }
-    return mapping.get(ext, ext)
 
 
 async def _show_stream(router: Router, request: AnalysisRequest):
@@ -188,7 +176,7 @@ async def main():
         return
 
     streaming = not getattr(args, "no_stream", False)
-    router = Router()
+    router = Router(use_cache=not getattr(args, "no_cache", False))
 
     mode_label = "review" if args.command == "review" else "learn"
     console.print(f"[dim]模式: {mode_label} | 语言: {language} | 行数: {len(code.splitlines())}[/dim]")

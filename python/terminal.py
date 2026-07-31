@@ -36,6 +36,7 @@ from python.router import Router
 from python.aggregator import format_result
 from python.models import AnalysisMode, AnalysisRequest
 from python.cache import Cache
+from python.utils import ext_to_lang
 
 console = Console()
 
@@ -45,18 +46,6 @@ BANNER = """
 ║   输入 [green]help[/green] 查看命令, [red]exit[/red] 退出           ║
 ╚══════════════════════════════════════════╝[/bold cyan]
 """
-
-
-def _ext_to_lang(ext: str) -> str:
-    mapping = {
-        "py": "python", "cpp": "cpp", "cc": "cpp", "cxx": "cpp",
-        "c": "c", "h": "c", "hpp": "cpp", "hxx": "cpp",
-        "js": "javascript", "ts": "typescript", "go": "go",
-        "rs": "rust", "java": "java", "rb": "ruby", "swift": "swift",
-        "kt": "kotlin", "cs": "csharp", "php": "php", "sh": "bash",
-        "sql": "sql", "html": "html", "css": "css",
-    }
-    return mapping.get(ext, ext)
 
 
 def _mode_label(mode: AnalysisMode) -> str:
@@ -117,7 +106,7 @@ class AITerminal(Cmd):
         try:
             p = pathlib.Path(arg)
             self._code = p.read_text(encoding="utf-8")
-            self._language = _ext_to_lang(p.suffix.lstrip("."))
+            self._language = ext_to_lang(p.suffix.lstrip("."))
             self._file_path = str(p)
             console.print(
                 f"[green]已加载:[/green] {arg} "
@@ -308,7 +297,7 @@ class AITerminal(Cmd):
             try:
                 p = pathlib.Path(arg)
                 self._code = p.read_text(encoding="utf-8")
-                self._language = _ext_to_lang(p.suffix.lstrip("."))
+                self._language = ext_to_lang(p.suffix.lstrip("."))
                 self._file_path = str(p)
                 console.print(f"[green]已加载:[/green] {arg}")
                 self._show_code_preview(self._code)

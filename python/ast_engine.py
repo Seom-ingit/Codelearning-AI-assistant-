@@ -18,6 +18,7 @@ class ASTResult:
     success: bool = True
     findings: list = field(default_factory=list)
     functions: int = 0
+    functions_detail: list = field(default_factory=list)
     error: str = ""
 
 
@@ -56,11 +57,17 @@ def _get_parser(language: str):
     try:
         mod = __import__(module_name, fromlist=["language"])
         from tree_sitter import Language, Parser
-        lang_obj = Language(mod.language())
+        # Some packages expose language_* instead of language (e.g. tree_sitter_typescript)
+        lang_fn = getattr(mod, "language", None)
+        if lang_fn is None:
+            lang_fn = getattr(mod, "language_typescript", None) or getattr(mod, "language_tsx", None)
+        if lang_fn is None:
+            return None
+        lang_obj = Language(lang_fn())
         parser = Parser(lang_obj)
         _parsers[lang] = parser
         return parser
-    except ImportError:
+    except (ImportError, AttributeError):
         return None
 
 
@@ -77,10 +84,10 @@ def analyze_code(code: str, language: str) -> ASTResult:
         return ASTResult(success=False, error=str(e))
 
     findings = []
-    func_count = 0
+    funcs_detail = []
 
-    _walk_node(tree.root_node, findings, _get_func_counter_ref())
-    func_count = _count_funcs(tree.root_node)
+    _walk_node(tree.root_node, findings)
+    funcs_detail = _extract_functions(tree.root_node, code)
 
     # If tree-sitter produced no errors, also try libclang for C++ depth
     if language in ("cpp", "c", "cc", "cxx", "h", "hpp") and len(findings) == 0:
@@ -94,31 +101,122 @@ def analyze_code(code: str, language: str) -> ASTResult:
                         message=f.message, suggestion=f.suggestion,
                         category=f.category,
                     ))
-                func_count = max(func_count, len(clang_result.functions))
+                for cf in clang_result.functions:
+                    funcs_detail.append({
+                        "name": cf.name,
+                        "return_type": cf.return_type,
+                        "params": cf.params,
+                        "line_start": cf.line_start,
+                        "line_end": cf.line_end,
+                    })
         except Exception:
             pass
 
-    return ASTResult(success=True, findings=findings, functions=func_count)
+    # Deduplicate findings by (line, message)
+    seen = set()
+    deduped = []
+    for f in findings:
+        key = (f.line, f.message)
+        if key not in seen:
+            seen.add(key)
+            deduped.append(f)
+
+    # Deduplicate functions_detail by (name, line_start) - clang results take priority
+    seen_funcs = set()
+    unified_funcs = []
+    for f in funcs_detail:
+        key = (f.get("name"), f.get("line_start"))
+        if key not in seen_funcs:
+            seen_funcs.add(key)
+            unified_funcs.append(f)
+        else:
+            # Merge: clang result has return_type/params, tree-sitter has signature
+            for i, existing in enumerate(unified_funcs):
+                if (existing.get("name"), existing.get("line_start")) == key:
+                    if f.get("return_type") and not existing.get("return_type"):
+                        unified_funcs[i] = f
+                    elif f.get("signature") and not existing.get("signature"):
+                        existing["signature"] = f["signature"]
+                    break
+
+    return ASTResult(success=True, findings=deduped, functions=len(unified_funcs), functions_detail=unified_funcs)
 
 
-def _count_funcs(node) -> int:
-    count = 0
-    if node.type in ("function_definition", "function_declaration",
-                       "method_definition", "method_declaration",
-                       "function_item", "constructor_declaration"):
-        count += 1
+FUNC_NODE_TYPES = {
+    "function_definition", "function_declaration",
+    "method_definition", "method_declaration",
+    "function_item", "constructor_declaration",
+    "arrow_function", "generator_function",
+}
+
+def _extract_functions(node, source_code: str, depth: int = 0) -> list:
+    result = []
+    if depth > 200:
+        return result
+    if node.type in FUNC_NODE_TYPES:
+        name = _get_func_name(node, source_code)
+        sig = _get_func_signature(node, source_code)
+        result.append({
+            "name": name,
+            "signature": sig,
+            "line_start": node.start_point[0] + 1,
+            "line_end": node.end_point[0] + 1,
+        })
     for child in node.children:
-        count += _count_funcs(child)
-    return count
+        result.extend(_extract_functions(child, source_code, depth + 1))
+    return result
 
 
-def _get_func_counter_ref():
-    class Ref:
-        def __init__(self): self.val = 0
-    return Ref()
+def _get_func_name(node, source_code: str) -> str:
+    lines = source_code.split("\n")
+    line = lines[node.start_point[0]] if node.start_point[0] < len(lines) else ""
+    # Try to find name from node children
+    for child in node.children:
+        if child.type == "name" or child.type == "identifier":
+            try:
+                return child.text.decode("utf-8")
+            except Exception:
+                pass
+    if node.children:
+        first = node.children[0]
+        if first.type in ("type", "identifier") and first.children:
+            for c in first.children:
+                if c.type in ("name", "identifier"):
+                    try:
+                        return c.text.decode("utf-8")
+                    except Exception:
+                        pass
+    # Fallback: parse from source line
+    import re
+    m = re.match(r'(?:async\s+)?(?:function\s*)?(?:def\s+)?(\w+)\s*\(', line)
+    if m:
+        return m.group(1)
+    m = re.match(r'(?:\w+\s+)?(\w+)\s*\([^)]*\)\s*(?:const|->|\{)', line)
+    if m:
+        return m.group(1)
+    return line.strip().split("(")[0].split()[-1] if "(" in line else "?" if line.strip() else ""
 
 
-def _walk_node(node, findings: list, counter) -> None:
+def _get_func_signature(node, source_code: str) -> str:
+    lines = source_code.split("\n")
+    start = node.start_point[0]
+    end = node.end_point[0]
+    if start >= len(lines):
+        return ""
+    sig_lines = []
+    brace_depth = 0
+    for i in range(start, min(end + 1, len(lines))):
+        line = lines[i]
+        sig_lines.append(line)
+        brace_depth += line.count("{") - line.count("}")
+        if brace_depth > 0:
+            break
+        if i > start and "{" in line:
+            break
+    return " ".join(s.strip() for s in sig_lines if s.strip())[:200]
+
+
+def _walk_node(node, findings: list) -> None:
     # Detect ERROR nodes (syntax errors)
     if node.type == "ERROR":
         line = node.start_point[0] + 1
@@ -142,7 +240,7 @@ def _walk_node(node, findings: list, counter) -> None:
         ))
 
     for child in node.children:
-        _walk_node(child, findings, counter)
+        _walk_node(child, findings)
 
 
 def get_supported_languages() -> list:

@@ -64,65 +64,7 @@
 .ask-question-block { font-size:13px; color:var(--accent); margin-bottom:4px; }
 .ask-selection-snippet { font-size:11px; color:var(--text-dim); background:var(--bg-input); border:1px solid var(--border); border-radius:4px; padding:4px 8px; margin-bottom:8px; font-family:'Cascadia Code',monospace; white-space:pre-wrap; word-break:break-all; max-height:40px; overflow:hidden; }
 
-/* ── 问答抽屉 ── */
-.ask-drawer {
-  position: fixed;
-  right: 0;
-  top: 50%;
-  transform: translateY(-50%);
-  max-height: 70vh;
-  z-index: 110;
-  display: flex;
-  flex-direction: row-reverse;
-  pointer-events: none;
-}
-.ask-drawer.collapsed { z-index: 90; }
-.ask-drawer-tabs {
-  display: flex;
-  flex-direction: column;
-  pointer-events: auto;
-  justify-content: center;
-}
-.ask-drawer-tab {
-  width: 28px;
-  height: 60px;
-  background: var(--bg-panel);
-  border: 1px solid var(--border);
-  border-right: none;
-  border-radius: 8px 0 0 8px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  font-size: 14px;
-  color: var(--accent);
-  transition: background .2s, border-color .2s;
-  user-select: none;
-}
-.ask-drawer-tab:hover { background: rgba(137, 180, 250, .12); border-color: var(--accent); }
-.ask-drawer-body {
-  width: 340px;
-  background: var(--bg-panel);
-  border-left: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  pointer-events: auto;
-  transition: opacity .2s ease, visibility .2s ease;
-}
-.ask-drawer.collapsed .ask-drawer-body { width: 0; opacity: 0; visibility: hidden; }
-.ask-drawer-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 14px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--accent);
-  background: rgba(137, 180, 250, .05);
-  border-bottom: 1px solid var(--border);
-  flex-shrink: 0;
-}
+/* ── 问答面板（在统一抽屉内） ── */
 .ask-drawer-content {
   flex: 1;
   overflow-y: auto;
@@ -151,6 +93,57 @@
 .ask-learn-buttons { margin-top:10px; padding-top:8px; border-top:1px solid var(--border); font-size:12px; color:var(--text-dim); display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
 .ask-learn-btn { background:rgba(137,180,250,.08); color:var(--accent); border:1px solid rgba(137,180,250,.2); border-radius:var(--radius); padding:3px 10px; cursor:pointer; font-size:12px; transition:all var(--ease); }
 .ask-learn-btn:hover { background:rgba(137,180,250,.18); }
+
+/* ── 确认弹窗 ── */
+.confirm-card {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 24px 28px;
+  width: 360px;
+  max-width: 90vw;
+  box-shadow: var(--shadow-lg);
+  animation: slideDown .2s ease;
+}
+.confirm-title { font-size: 15px; font-weight: 700; color: var(--yellow); margin-bottom: 12px; }
+.confirm-msg { font-size: 13px; color: var(--text); margin-bottom: 18px; line-height: 1.6; }
+.confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* ── 快捷键面板 ── */
+.shortcuts-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, .6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2100;
+  backdrop-filter: blur(3px);
+}
+.shortcuts-card {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 24px 28px;
+  width: 420px;
+  max-width: 90vw;
+  box-shadow: var(--shadow-lg);
+  animation: slideDown .2s ease;
+}
+.shortcuts-header { font-size: 16px; font-weight: 700; color: var(--accent); margin-bottom: 14px; }
+.shortcuts-grid { display: flex; flex-direction: column; gap: 8px; }
+.shortcut-row { display: flex; align-items: center; justify-content: space-between; font-size: 13px; color: var(--text); }
+.shortcut-row .kbd {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  padding: 2px 10px;
+  font-family: 'Cascadia Code', monospace;
+  font-size: 12px;
+  color: var(--green);
+}
+.shortcuts-footer { margin-top: 18px; display: flex; justify-content: flex-end; }
 
 /* ── 动画关键帧 ── */
 @keyframes slideIn { from { opacity: 0; transform: translateX(10px); } to { opacity: 1; transform: translateX(0); } }

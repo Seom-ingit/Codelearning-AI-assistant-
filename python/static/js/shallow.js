@@ -1,12 +1,20 @@
 // ═══ shallow.js — AST 即时检查 + 轻量 LLM 提示 ═══
 import { state, AST_IDLE_MS } from './state.js';
 import { $, escapeHtml, showToast } from './utils.js';
-import { send, on } from './ws.js';
+import { send, on, onConnect } from './ws.js';
 
 // editor.js 中 call，为避免循环导入，直接读 DOM
 function _getLanguage() { var el = $('lang-select'); return el ? el.value : 'cpp'; }
 
 var _disconnectedNotified = false;
+var _lastCode = '';
+var _lastLang = '';
+
+onConnect(function () {
+  if (_lastCode && state.autoMode) {
+    send({ action: 'shallow', code: _lastCode, language: _lastLang });
+  }
+});
 
 // ── 编辑器变更触发（防抖） ──
 export function onEditorChange() {
@@ -16,7 +24,7 @@ export function onEditorChange() {
   if (!state.autoMode) return;
 
   state.debounceTimer = setTimeout(function () {
-    var code = state.editor ? state.editor.getValue() : '';
+    var code = state.editor ? state.editor.getValue() : (state.editorFallback ? state.editorFallback.value : '');
     if (!code.trim()) return;
     runASTCheck(code);
     if (state.connected) { _disconnectedNotified = false; runShallowLLM(code); }
@@ -42,10 +50,14 @@ async function runASTCheck(code) {
 function runShallowLLM(code) {
   if (!state.connected) {
     if (!_disconnectedNotified) { _disconnectedNotified = true; showToast('WebSocket 未连接，即时提醒不可用', 'error'); }
+    _lastCode = code;
+    _lastLang = _getLanguage();
     return;
   }
   _disconnectedNotified = false;
-  send({ action: 'shallow', code: code, language: _getLanguage() });
+  _lastCode = code;
+  _lastLang = _getLanguage();
+  send({ action: 'shallow', code: code, language: _lastLang });
 }
 
 // ── AST 状态 ═━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

@@ -65,5 +65,16 @@
   font-size: 12px;
   font-style: italic;
 }
+.terminal-stdout { margin: 0; white-space: pre-wrap; word-break: break-all; }
+.terminal-stderr { margin: 0; color: #f38ba8; white-space: pre-wrap; word-break: break-all; }
+.terminal-empty { color: var(--text-dim); font-style: italic; }
 .terminal-error { color: #f38ba8; }
 .terminal-exit { color: var(--text-dim); font-size: 11px; }
+.terminal-actions { margin-top: 8px; }
+.terminal-actions .retry-btn { font-family: 'Segoe UI', system-ui, sans-serif; }
+
+[data-theme="light"] #terminal-panel { background: #f0f2f6; }
+[data-theme="light"] .terminal-body { color: #3a3a3a; }
+[data-theme="light"] .terminal-header { background: #e8ebf0; }
+[data-theme="light"] .terminal-error { color: #c00; }
+[data-theme="light"] .terminal-stderr { color: #c00; }

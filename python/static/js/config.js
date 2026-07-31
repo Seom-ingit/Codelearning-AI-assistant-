@@ -1,10 +1,10 @@
 // ═══ config.js — 设置持久化 + API 弹窗 ═══
 import { state } from './state.js';
 import { $, showToast } from './utils.js';
-import { setEditorLanguage, updateStatusBar } from './editor.js';
+import { setEditorLanguage, updateStatusBar, updateMonacoTheme } from './editor.js';
 
 var SETTINGS_KEY = 'ai-assistant-settings';
-var API_PROVIDERS = { deepseek: { base_url: 'https://api.deepseek.com', model: 'deepseek-chat' }, openai: { base_url: 'https://api.openai.com/v1', model: 'gpt-4o' }, custom: { base_url: '', model: '' } };
+var API_PROVIDERS = { deepseek: { base_url: 'https://api.deepseek.com', model: 'deepseek-chat' }, openai: { base_url: 'https://api.openai.com', model: 'gpt-4o' }, custom: { base_url: '', model: '' } };
 
 function _loadSettings() {
   try {
@@ -31,14 +31,56 @@ function _applySettings(s) {
 
 function _restoreDefaults() { localStorage.removeItem(SETTINGS_KEY); location.reload(); }
 
+var FIRST_RUN_KEY = 'ai-assistant-firstrun-done';
+
 async function checkApiConfig() {
   try {
     var r = await fetch('/config/api');
     var d = await r.json();
     $('status-api').textContent = d.api_configured ? 'API: ✅' : 'API: ❌';
     $('api-skip-btn').classList.toggle('hidden', !d.api_configured);
+    var warn = $('api-warning');
+    if (warn) warn.classList.toggle('hidden', d.api_configured);
+    $('api-setup-overlay').classList.add('hidden');
+    // 首次运行且未配置 Key:自动弹出配置引导(可跳过,仅一次)
+    if (!d.api_configured && !localStorage.getItem(FIRST_RUN_KEY)) {
+      localStorage.setItem(FIRST_RUN_KEY, '1');
+      openApiSetup(false);
+    }
     return d;
   } catch (e) { return { api_configured: false }; }
+}
+
+async function testApiConnection() {
+  var btn = $('api-test-btn');
+  if (!btn) return;
+  var pk = ($('api-key-input').value || '').trim();
+  if (!pk) { _showApiStatus('请先输入 API Key 再测试', 'error'); return; }
+  btn.disabled = true;
+  btn.textContent = '⏳ 测试中...';
+  $('api-setup-status').classList.add('hidden');
+  try {
+    var r = await fetch('/config/api/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        provider: $('api-provider').value,
+        api_key: pk,
+        base_url: ($('api-base-input').value || '').trim(),
+        model: ($('api-model-input').value || '').trim()
+      })
+    });
+    var d = await r.json();
+    if (d.ok) {
+      _showApiStatus('✅ 连接成功 (' + (d.model || '') + '),可以保存', 'success');
+    } else {
+      _showApiStatus('❌ ' + (d.error || '连接失败'), 'error');
+    }
+  } catch (e) {
+    _showApiStatus('请求失败: ' + e.message, 'error');
+  }
+  btn.disabled = false;
+  btn.textContent = '🖥 测试连接';
 }
 
 function openApiSetup(force) {
@@ -50,6 +92,9 @@ function openApiSetup(force) {
       $('api-base-input').value = d.config.base_url || '';
       $('api-model-input').value = d.config.model || '';
     }
+  }).catch(function () {
+    $('api-base-input').value = 'https://api.deepseek.com';
+    $('api-model-input').value = 'deepseek-chat';
   });
 }
 
@@ -86,6 +131,11 @@ function _showApiStatus(msg, type) {
   e.textContent = msg;
   e.className = 'api-setup-status ' + type;
   e.classList.remove('hidden');
+}
+
+function updateThemeToggle(theme) {
+  var btn = $('theme-toggle');
+  if (btn) btn.textContent = theme === 'dark' ? '☀' : '🌙';
 }
 
 // ── 初始化 ───────────────────────────────────────────
@@ -126,11 +176,27 @@ export function init() {
     this.textContent = pw ? '🙈' : '👁';
   });
   $('api-save-btn').addEventListener('click', saveApiConfig);
+  $('api-test-btn').addEventListener('click', testApiConnection);
   $('api-skip-btn').addEventListener('click', function () { $('api-setup-overlay').classList.add('hidden'); });
   $('api-key-input').addEventListener('keydown', function (e) { if (e.key === 'Enter') saveApiConfig(); });
 
-  // 启动时检查 API 配置
-  checkApiConfig().then(function (d) {
-    if (!d.api_configured) setTimeout(function () { openApiSetup(true); }, 500);
+  // 主题切换
+  var theme = localStorage.getItem('ai-assistant-theme') || 'dark';
+  document.documentElement.setAttribute('data-theme', theme);
+  updateThemeToggle(theme);
+  updateMonacoTheme(theme);
+  $('theme-toggle').addEventListener('click', function () {
+    theme = theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem('ai-assistant-theme', theme);
+    updateThemeToggle(theme);
+    updateMonacoTheme(theme);
   });
+
+  // API 警告条点击打开设置
+  var warnLink = $('api-warning-link');
+  if (warnLink) warnLink.addEventListener('click', function (e) { e.preventDefault(); openApiSetup(false); });
+
+  // 启动时检查 API 配置 - 只更新状态栏，不弹窗
+  checkApiConfig();
 }

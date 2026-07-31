@@ -1,8 +1,9 @@
 [api]
 base_url = "https://api.deepseek.com"
 api_key = ""
-model = "deepseek-v4-flash"
+model = "deepseek-chat"
 timeout = 30
+
 [cache]
 enabled = true
 ttl_hours = 24

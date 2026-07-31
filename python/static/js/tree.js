@@ -1,6 +1,6 @@
 // ═══ tree.js — 图形化学习路线树（时间线 + 进度环 + 缓存树） ═══
 import { state } from './state.js';
-import { $, escapeHtml, escapeAttr, showToast } from './utils.js';
+import { $, escapeHtml, escapeAttr, showToast, sanitizeHtml, cleanTitle, confirmDialog } from './utils.js';
 
 var _learnHandler = null;
 var _contentRenderFn = null;
@@ -84,20 +84,23 @@ function getAllCachedNodes(roots) {
 }
 
 // ── 导航 ─────────────────────────────────────────────
-export function navigateToTreeNode(node) {
+// keepOpen=true:按钮触发的导航保留抽屉(如 ▼ 下一章),点击标题/内容时仍收起
+export function navigateToTreeNode(node, keepOpen) {
   state.activeTreeNode = node.topic;
   _expandAncestors(node.topic);
   renderAllTree();
   _save();
-  // 选中节点后自动收起抽屉
-  $('tree-drawer').classList.add('collapsed');
+  if (!keepOpen) {
+    // 点击标题/内容节点后自动收起抽屉
+    $('tree-drawer').classList.add('collapsed');
+  }
 
   var key = _treeKey(node.topic);
   var html = state.treeContentCache[key] || node.content;
-  if (html) {
+  if (html && html.length > 0) {
     state.treeContentCache[key] = html;
     node.content = html;
-    if (_contentRenderFn) _contentRenderFn(html);
+    if (_contentRenderFn) _contentRenderFn(sanitizeHtml(html));
     return;
   }
   if (_learnHandler) _learnHandler(node.topic, node.lang || 'python');
@@ -172,8 +175,8 @@ function _renderBreadcrumb() {
   path.forEach(function (n, i) {
     if (i > 0) h += '<span class="breadcrumb-sep">→</span>';
     h += i === path.length - 1
-      ? '<span class="breadcrumb-current">' + escapeHtml(n.topic) + '</span>'
-      : '<span class="breadcrumb-link" data-topic="' + escapeAttr(n.topic) + '">' + escapeHtml(n.topic) + '</span>';
+      ? '<span class="breadcrumb-current">' + escapeHtml(cleanTitle(n.topic)) + '</span>'
+      : '<span class="breadcrumb-link" data-topic="' + escapeAttr(n.topic) + '">' + escapeHtml(cleanTitle(n.topic)) + '</span>';
   });
   return h + '</div>';
 }
@@ -231,7 +234,7 @@ function renderRoutes() {
     if (isActive) cls += ' active-root';
     if (!done && !foundPending) { cls += ' next'; foundPending = true; }
     var tag = done ? '已学' : '待学';
-    html += '<div class="' + cls + '" data-topic="' + escapeAttr(root.topic) + '"><span class="route-dot"></span><span class="route-label">' + escapeHtml(root.topic) + '</span><span class="route-tag">' + tag + '</span></div>';
+    html += '<div class="' + cls + '" data-topic="' + escapeAttr(root.topic) + '"><span class="route-dot"></span><span class="route-label">' + escapeHtml(cleanTitle(root.topic)) + '</span><span class="route-tag">' + tag + '</span></div>';
 
     // 活跃根节点下方缩进展示子节点
     if (isActive && (root.children || []).length > 0) {
@@ -241,7 +244,7 @@ function renderRoutes() {
         if (cDone) cCls += ' done';
         if (!cDone && !foundPending) { cCls += ' next'; foundPending = true; }
         var cTag = cDone ? '已学' : '待学';
-        html += '<div class="' + cCls + '" data-topic="' + escapeAttr(child.topic) + '" style="padding-left:26px;"><span class="route-dot route-child-dot"></span><span class="route-label">' + escapeHtml(child.topic) + '</span><span class="route-tag">' + cTag + '</span></div>';
+        html += '<div class="' + cCls + '" data-topic="' + escapeAttr(child.topic) + '" style="padding-left:26px;"><span class="route-dot route-child-dot"></span><span class="route-label">' + escapeHtml(cleanTitle(child.topic)) + '</span><span class="route-tag">' + cTag + '</span></div>';
       });
     }
   });
@@ -270,7 +273,8 @@ function _goToNextChapter() {
 
   var next = findFirstPending(roots);
   if (next) {
-    navigateToTreeNode(next);
+    // ▼ 是小三角按钮:导航但保留抽屉,不收起
+    navigateToTreeNode(next, true);
   } else {
     showToast('全部章节已完成 🎉', 'success');
   }
@@ -310,7 +314,7 @@ function _renderCacheNode(node, depth) {
   h += '<div class="cache-node-row' + statusClass + '" data-topic="' + escapeAttr(node.topic) + '" style="padding-left:' + (12 + depth * 14) + 'px">';
   h += '<span class="cache-caret-icon" data-action="toggle">' + caret + '</span>';
   h += '<span class="cache-item-icon">' + icon + '</span>';
-  h += '<span class="cache-item-topic" data-action="navigate">' + escapeHtml(node.topic) + '</span>';
+  h += '<span class="cache-item-topic" data-action="navigate">' + escapeHtml(cleanTitle(node.topic)) + '</span>';
   h += suffix;
   h += '</div>';
 
@@ -417,6 +421,7 @@ function importCache() {
         else { showToast('无效的缓存文件格式', 'error'); return; }
         function link(nodes) {
           nodes.forEach(function (n) {
+            if (!n.topic) { showToast('缓存数据中包含无效节点', 'error'); return; }
             var k = _treeKey(n.topic);
             n.content = n.content || cc[k] || null;
             if (n.content && !cc[k]) cc[k] = n.content;
@@ -425,6 +430,7 @@ function importCache() {
             if (n.children.length > 0) link(n.children);
           });
         }
+        roots.forEach(_normalizeNode);
         link(roots);
         state.treeRoots = roots;
         state.treeContentCache = cc;
@@ -442,13 +448,25 @@ function importCache() {
 
 // ── 事件绑定 ─────────────────────────────────────────
 export function init() {
+  // 学习路线 tab:点击按钮只打开并切换视图,不收起抽屉
   $('tree-drawer-tab').addEventListener('click', function () {
-    $('tree-drawer').classList.toggle('collapsed');
+    $('learning-tree-section').classList.remove('hidden');
+    $('ask-panel').classList.add('hidden');
+    $('tree-drawer').classList.remove('collapsed');
     if (state.editor) setTimeout(function () { state.editor.layout(); }, 220);
   });
 
+  // 下一章 tab
   $('next-chapter-tab').addEventListener('click', function () {
     _goToNextChapter();
+  });
+
+  // 问答 tab:点击按钮只打开并切换视图,不收起抽屉
+  $('ask-drawer-tab').addEventListener('click', function () {
+    $('ask-panel').classList.remove('hidden');
+    $('learning-tree-section').classList.add('hidden');
+    $('tree-drawer').classList.remove('collapsed');
+    if (state.editor) setTimeout(function () { state.editor.layout(); }, 220);
   });
 
   $('learning-routes').addEventListener('click', function (e) {
@@ -456,8 +474,9 @@ export function init() {
     if (el) { var n = _findNodeInTree(el.dataset.topic); if (n) navigateToTreeNode(n); }
   });
 
+  // 头部小三角:点击保持总体进度列表展开,不让框消失
   $('route-cache-toggle').addEventListener('click', function () {
-    $('route-cache-section').classList.toggle('collapsed');
+    $('route-cache-section').classList.remove('collapsed');
   });
 
   $('route-cache-list').addEventListener('click', function (e) {
@@ -465,32 +484,45 @@ export function init() {
     if (!row) return;
     var topic = row.dataset.topic;
     if (!topic) return;
+    // 阻止冒泡到 document,避免点击后被误判为“点击抽屉外部”而收起整个抽屉
+    e.stopPropagation();
+    // 小三角:只折叠本节点子列表,保持抽屉不消失
     if (e.target.closest('[data-action="toggle"]')) {
       var n = _findNodeInTree(topic);
       if (n) { n.expanded = !n.expanded; renderCache(); }
       return;
     }
+    // 点击 topic:导航但保持抽屉打开
     var n = _findNodeInTree(topic);
-    if (n && n.content) navigateToTreeNode(n);
+    if (n && n.content) navigateToTreeNode(n, true);
   });
 
   $('tree-export-btn').addEventListener('click', exportCache);
   $('tree-import-btn').addEventListener('click', importCache);
   $('tree-clear-btn').addEventListener('click', function () {
-    state.treeRoots = [];
-    state.treeContentCache = {};
-    state.activeTreeNode = null;
-    renderAllTree();
-    _clearStorage();
-    showToast('学习路线已清除', 'success');
+    confirmDialog('确定清空全部学习路线吗？已学内容将一并清除，且不可恢复。').then(function (ok) {
+      if (!ok) return;
+      state.treeRoots = [];
+      state.treeContentCache = {};
+      state.activeTreeNode = null;
+      renderAllTree();
+      _clearStorage();
+      showToast('学习路线已清除', 'success');
+    });
   });
 
   // 点击抽屉外部自动收起
-  document.addEventListener('click', function (e) {
+  var _outsideClickHandler = function (e) {
     var drawer = $('tree-drawer');
     if (!drawer || drawer.classList.contains('collapsed')) return;
     if (drawer.contains(e.target)) return;
+    // 抽屉内点击(如折叠小三角)可能触发重新渲染,导致 e.target 已脱离 DOM,
+    // 此时 contains 会误判为“点击外部”而收起整个抽屉。改用坐标判断点击位置。
+    var rect = drawer.getBoundingClientRect();
+    if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) return;
     drawer.classList.add('collapsed');
     if (state.editor) setTimeout(function () { state.editor.layout(); }, 50);
-  });
+  };
+  document.removeEventListener('click', _outsideClickHandler);
+  document.addEventListener('click', _outsideClickHandler);
 }

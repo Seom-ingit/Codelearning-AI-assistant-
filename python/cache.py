@@ -2,10 +2,24 @@ import sqlite3
 import hashlib
 import json
 import time
-import pickle
+from dataclasses import asdict
 from typing import Optional
 
 from python.models import AnalysisResult, AnalysisMode
+
+
+def _serialize_result(r: AnalysisResult) -> bytes:
+    d = asdict(r)
+    d["mode"] = r.mode.value
+    return json.dumps(d, ensure_ascii=False).encode("utf-8")
+
+
+def _deserialize_result(data: bytes) -> AnalysisResult:
+    d = json.loads(data.decode("utf-8"))
+    d["mode"] = AnalysisMode(d["mode"])
+    from python.models import Finding
+    d["findings"] = [Finding(**f) for f in d.get("findings", [])]
+    return AnalysisResult(**d)
 
 
 class Cache:
@@ -41,7 +55,7 @@ class Cache:
             "SELECT result, created_at FROM cache WHERE key = ?", (key,)
         ).fetchone()
         if row and (time.time() - row[1]) < self.ttl:
-            return pickle.loads(row[0])
+            return _deserialize_result(row[0])
         return None
 
     def set(self, code: str, mode: AnalysisMode, result: AnalysisResult, intent: Optional[str] = None):
@@ -49,7 +63,7 @@ class Cache:
         result.from_cache = True
         self.conn.execute(
             "INSERT OR REPLACE INTO cache (key, result, created_at) VALUES (?, ?, ?)",
-            (key, pickle.dumps(result), time.time())
+            (key, _serialize_result(result), time.time())
         )
         self.conn.commit()
 

@@ -3,6 +3,15 @@ import { state } from './state.js';
 import { $, escapeHtml, showToast } from './utils.js';
 import { getCode, getLanguage } from './editor.js';
 
+function _renderTermError(msg) {
+  var term = $('terminal-output');
+  if (!term) return;
+  term.innerHTML = '<div class="terminal-error">❌ ' + escapeHtml(msg || '执行失败') + '</div>' +
+    '<div class="terminal-actions"><button id="term-retry-btn" class="btn-small retry-btn">🔄 重试</button></div>';
+  var rb = $('term-retry-btn');
+  if (rb) rb.addEventListener('click', function () { runCode(); });
+}
+
 export async function runCode() {
   if (!state.editor) return;
   var code = getCode();
@@ -20,15 +29,15 @@ export async function runCode() {
     var d = await r.json();
     if (d.ok) {
       var html = '';
-      if (d.stdout) html += escapeHtml(d.stdout);
-      if (d.stderr) html += '\n<span class="terminal-error">' + escapeHtml(d.stderr) + '</span>';
-      if (!html) html = '(无输出)';
-      if (d.exit_code !== undefined) html += '\n<span class="terminal-exit">进程退出，代码: ' + d.exit_code + '</span>';
+      if (d.stdout) html += '<pre class="terminal-stdout">' + escapeHtml(d.stdout) + '</pre>';
+      if (d.stderr) html += '<pre class="terminal-stderr">' + escapeHtml(d.stderr) + '</pre>';
+      if (!html) html = '<div class="terminal-empty">(无输出)</div>';
+      if (d.exit_code !== undefined) html += '<div class="terminal-exit">进程退出，代码: ' + d.exit_code + '</div>';
       term.innerHTML = html;
     } else {
-      term.innerHTML = '❌ ' + escapeHtml(d.error || '执行失败');
+      _renderTermError(d.error || '执行失败');
     }
-  } catch (e) { term.innerHTML = '❌ 请求失败: ' + escapeHtml(e && e.message ? e.message : String(e)); }
+  } catch (e) { _renderTermError(e && e.message ? e.message : String(e)); }
   btn.disabled = false;
   btn.innerHTML = '▶ 运行 <kbd>Ctrl+R</kbd>';
 }

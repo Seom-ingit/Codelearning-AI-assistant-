@@ -1,3 +1,4 @@
+import os
 import pathlib
 import re
 import sys
@@ -23,7 +24,16 @@ class Config:
             self.path = _get_default_config_path()
         else:
             self.path = pathlib.Path(config_path)
+        self._ensure_config_exists()
         self.data = self._load()
+
+    def _ensure_config_exists(self):
+        """Auto-copy config.dist.toml to config.toml if not present."""
+        if not self.path.exists():
+            dist = self.path.parent / "config.dist.toml"
+            if dist.exists():
+                import shutil
+                shutil.copy(dist, self.path)
 
     def _load(self) -> dict:
         if self.path.exists():
@@ -33,15 +43,19 @@ class Config:
 
     @property
     def api_key(self) -> str:
-        return self.data.get("api", {}).get("api_key", "")
+        return (os.environ.get("AI_ASSISTANT_API_KEY") or
+                self.data.get("api", {}).get("api_key", "") or
+                os.environ.get("DEEPSEEK_API_KEY", ""))
 
     @property
     def base_url(self) -> str:
-        return self.data.get("api", {}).get("base_url", "https://api.deepseek.com")
+        return (os.environ.get("AI_ASSISTANT_BASE_URL") or
+                self.data.get("api", {}).get("base_url", "https://api.deepseek.com"))
 
     @property
     def model(self) -> str:
-        return self.data.get("api", {}).get("model", "deepseek-v4-flash")
+        return (os.environ.get("AI_ASSISTANT_MODEL") or
+                self.data.get("api", {}).get("model", "deepseek-v4-flash"))
 
     @property
     def timeout(self) -> float:
@@ -70,12 +84,15 @@ class Config:
         else:
             text = ""
 
-        # Build the new [api] section
+        # Build the new [api] section (escape special chars)
+        safe_key = api_key.replace("\\", "\\\\").replace('"', '\\"')
+        safe_url = base_url.replace("\\", "\\\\").replace('"', '\\"')
+        safe_model = model.replace("\\", "\\\\").replace('"', '\\"')
         new_api = (
             f'[api]\n'
-            f'base_url = "{base_url}"\n'
-            f'api_key = "{api_key}"\n'
-            f'model = "{model}"\n'
+            f'base_url = "{safe_url}"\n'
+            f'api_key = "{safe_key}"\n'
+            f'model = "{safe_model}"\n'
             f'timeout = {timeout}\n'
         )
 
